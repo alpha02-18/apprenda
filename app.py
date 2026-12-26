@@ -2,6 +2,7 @@ import os, secrets
 from pathlib import Path
 from flask import Flask, Response, abort, g, redirect, render_template_string, request, session, url_for
 import core
+import learning
 
 app = Flask(__name__)
 key = Path("secret.key")
@@ -34,6 +35,18 @@ button,.btn{border:0;border-radius:24px;background:var(--ink);color:#fff;padding
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #eee}
 fieldset{border:0;background:#fff;border-radius:16px;margin:0 0 12px;padding:16px}label{display:block;padding:5px}
 :focus-visible{outline:3px solid #f0a020}@media(max-width:950px){.app{grid-template-columns:1fr}}
+
+body{background:radial-gradient(circle at 80% 0,#ece9ff,transparent 45%),var(--bg);line-height:1.6}
+nav,aside{box-shadow:0 0 30px #6e63e512}.hero{background:linear-gradient(120deg,#5b4fd9,#8b6cf0 60%,#c073d8);box-shadow:0 14px 30px #6e63e540}
+.card,fieldset{border:1px solid #e9e7f8;box-shadow:0 6px 18px #2a1f7a0d}
+.grid>.card{border-top:5px solid var(--v);transition:transform .2s}.grid>.card:nth-child(2){border-top-color:#d65aa8}.grid>.card:nth-child(3){border-top-color:#2a9fd0}
+.grid>.card:hover{transform:translateY(-4px)}button,.btn{transition:filter .2s}button:hover,.btn:hover{filter:brightness(1.3)}
+label:has(input[type=radio]){border:2px solid var(--soft);border-radius:12px;padding:10px 14px;margin:8px 0;cursor:pointer}
+label:has(input:checked){border-color:var(--v);background:var(--soft)}
+pre{background:#1d1a38;color:#e8e6ff;padding:14px;border-radius:12px;overflow-x:auto}summary{cursor:pointer;color:var(--v);font-weight:600}
+.meter{height:9px;background:var(--soft);border-radius:9px;overflow:hidden;margin-bottom:12px}.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--v),#c073d8)}
+.card.good{border-left:6px solid #23a36b}.card.bad{border-left:6px solid #e0803a}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style><div class="app">
 <nav><h2 style="margin-top:0">✦ Apprendo</h2><p><b>{{g.me.name}}</b><br><small>{{g.me.email}}</small></p>
 {% if g.me.role=='admin' %}<a href="/admin">Administration</a><a class="on">Fiche de {{user.name}}</a>{% else %}<a class="on" href="/">Tableau de bord</a>{% endif %}
@@ -49,10 +62,14 @@ fieldset{border:0;background:#fff;border-radius:16px;margin:0 0 12px;padding:16p
  {% if error %}<p class="card" role="alert">{{error}}</p>{% endif %}
  <h2>Vos modules</h2><div class="grid">{% for m,info in modules.items() %}{% set s=status(user,m) %}
   <div class="card"><span class="tag">{{s}}</span><h3>{{info.title}}</h3><small>{{attempts(user,m)|length}}/{{MAX}} tentatives{% if info.requires %}<br>Prérequis : {{modules[info.requires].title}}{% endif %}</small>
+  {% if g.me.role=='admin' or not info.requires or passed(user,info.requires) %}<p><a class="tag" href="/u/{{uid}}/lesson/{{m}}">📘 Lire le cours</a></p>{% endif %}
   {% if s in ['ouvert','en cours'] and g.me.role!='admin' %}<form method="post" action="{{url_for('begin',uid=uid,mid=m)}}">__CSRF__
    {% if s=='ouvert' %}<p><input name="seed" placeholder="Graine (facultative)">{% endif %}<p><button>{{'Reprendre' if s=='en cours' else 'Commencer'}}</button></form>{% endif %}</div>{% endfor %}</div>
+ <h2>Ma maîtrise</h2><div class="card">{% set sk={} %}{% for a in done %}{% set _=sk.update(a.skills) %}{% endfor %}
+{% for k,v in sk.items() %}{% set pct=(100*v[0]/v[1])|round|int %}<b>{{k}}</b> <small>{{pct}} % · {{feedback(*v)}}</small><div class="meter"><i style="width:{{pct}}%"></i></div>
+{% else %}Lisez un cours puis passez un quiz pour voir vos compétences progresser.{% endfor %}</div>
  <h2>Résultats et compétences</h2><div class="card" style="overflow-x:auto"><table><tr><th>Module<th>Score<th>Retour par compétence</tr>
- {% for a in done|reverse %}<tr><td>{{modules[a.module].title}}<br><small>{{a.date}}</small><td>{{a.score}} %<td>{% for k,v in a.skills.items() %}<span class="tag">{{k}} : {{feedback(*v)}}</span> {% endfor %}</tr>
+ {% for a in done|reverse %}<tr><td>{{modules[a.module].title}}<br><small>{{a.date}}</small><br><a class="tag" href="/u/{{uid}}/review/{{a.id}}">Voir la correction</a><td>{{a.score}} %<td>{% for k,v in a.skills.items() %}<span class="tag">{{k}} : {{feedback(*v)}}</span> {% endfor %}</tr>
  {% else %}<tr><td colspan="3">Aucun résultat. Commencez le premier module.</tr>{% endfor %}</table></div>
 {% endif %}</main>
 <aside><h2 style="margin-top:0">Statistiques</h2><div class="ring" style="--p:{{progress}}"><b>{{progress}}%</b></div>
@@ -213,7 +230,7 @@ def view(uid, quiz=None, error=None):
     scores = [a["score"] for u in users.values() for a in u["attempts"] if a["done"]]
     return render_template_string(PAGE, uid=uid, user=user, users=users, quiz=quiz, error=error, done=done,
         modules=core.MODULES, bank=core.BANK, options=core.options, status=core.status,
-        attempts=core.attempts, feedback=core.feedback, PASS=core.PASS, MAX=core.MAX_TRIES,
+        attempts=core.attempts, passed=core.passed, feedback=core.feedback, PASS=core.PASS, MAX=core.MAX_TRIES,
         progress=round(100 * sum(core.passed(user, m) for m in core.MODULES) / len(core.MODULES)),
         average=round(sum(scores) / len(scores), 1) if scores else 0,
         certified=sum("cert" in u for u in users.values()))
@@ -248,6 +265,8 @@ def quiz(uid, aid):
     if request.method == "POST":
         replies = {k: v for k, v in request.form.items() if k != "action"}
         core.answer(uid, aid, replies, request.form["action"] == "finish")
+        if request.form["action"] == "finish":
+            return redirect(f"/u/{uid}/review/{aid}")
         return redirect(url_for("dashboard", uid=uid))
     return view(uid, quiz=a)
 
@@ -263,6 +282,8 @@ def certificate(uid):
     user = get_user(uid)
     if "cert" not in user: abort(403)
     return download(core.certificate_pdf(user), "application/pdf", "certificat.pdf")
+
+learning.register(app, HEAD, get_user)
 
 if __name__ == "__main__":
     core.seed_demo()
