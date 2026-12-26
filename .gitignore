@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+data.json
+secret.key
+mail.key
+smtp.json
+outbox/
