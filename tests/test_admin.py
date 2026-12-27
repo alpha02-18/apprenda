@@ -1,9 +1,8 @@
 import pytest
-import core
+from apprenda import core
 
-def test_verrou_et_certificats(tmp_path, monkeypatch):
-    monkeypatch.setattr(core, "DB", tmp_path / "data.json")
-    monkeypatch.setattr(core, "OUTBOX", tmp_path / "outbox")
+
+def test_verrou_et_certificats(isolate_runtime, monkeypatch):
     monkeypatch.delenv("SMTP_HOST", raising=False)
     core.add_user("t", "Test", "t@example.com")
     core.set_lock("py", True)

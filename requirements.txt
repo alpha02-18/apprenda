@@ -1,0 +1,7 @@
+flask
+sympy
+reportlab
+cryptography
+pytest
+psycopg[binary]
+python-dotenv

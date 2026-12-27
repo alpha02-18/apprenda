@@ -1,0 +1,221 @@
+import pytest
+from apprenda import certificate, core
+from apprenda.web import learning
+from app import app
+
+
+def _csrf(client):
+    client.get("/login")
+    with client.session_transaction() as s:
+        return s["csrf"]
+
+
+def _login(client, email, password="secret123"):
+    token = _csrf(client)
+    return client.post("/login", data={"csrf": token, "email": email, "password": password})
+
+
+def test_seed_demo_creates_all_ten_users(isolate_runtime):
+    core.seed_demo()
+    users = core.load()["users"]
+    assert len(users) == 10
+    assert {f"u{i}" for i in range(10)} == set(users.keys())
+
+
+def test_add_user_validates_name_and_email(isolate_runtime):
+    for bad_name in ("", "   ", "\t\n"):
+        with pytest.raises(ValueError):
+            core.add_user("x1", bad_name, "ok@example.com", "secret123")
+    for bad_email in ("", "not-an-email", "a@localhost", "a@.com", "a@b.", "a b@example.com"):
+        with pytest.raises(ValueError):
+            core.add_user("x2", "Valid Name", bad_email, "secret123")
+    core.add_user("ok", "  Alice  ", "  ALICE@Example.COM ", "secret123")
+    u = core.load()["users"]["ok"]
+    assert u["name"] == "Alice"
+    assert u["email"] == "alice@example.com"
+
+
+def test_ensure_accounts_idempotent_and_safe_on_collision(isolate_runtime, capsys):
+    core.add_user("taken", "Existing", "admin@example.com", "secret123", "user")
+    core.ensure_accounts()
+    out = capsys.readouterr().out
+    assert "Avertissement" in out
+    assert core.load()["users"]["taken"]["role"] == "user"
+
+    db2 = isolate_runtime / "data2.json"
+    core.DB = db2
+    core.ensure_accounts()
+    bytes1 = db2.read_bytes()
+    core.ensure_accounts()
+    assert db2.read_bytes() == bytes1
+
+
+def test_certificate_pdf_uses_certificate_render_and_persists_dates(isolate_runtime, monkeypatch):
+    calls = []
+    orig = certificate.render
+
+    def spy(*args, **kwargs):
+        calls.append((args, kwargs))
+        return orig(*args, **kwargs)
+
+    monkeypatch.setattr(certificate, "render", spy)
+    core.add_user("u1", "Long Name " * 5, "u1@example.com", "secret123")
+    for mid in core.MODULES:
+        a = core.start("u1", mid)
+        core.answer("u1", a["id"], {q: core.BANK[q]["good"] for q in a["qids"]}, finish=True)
+
+    core.certify_module("py")
+    user = core.load()["users"]["u1"]
+    assert "cert_date" in user
+    assert "py" in user["module_cert_dates"]
+    assert len(calls) == 2
+
+    calls.clear()
+    pdf_final = core.certificate_pdf(user)
+    pdf_mod = core.certificate_pdf(user, "py")
+    assert pdf_final.startswith(b"%PDF")
+    assert pdf_mod.startswith(b"%PDF")
+    assert len(calls) == 2
+    assert calls[0][1]["issued_date"] == user["cert_date"]
+    assert calls[1][1]["issued_date"] == user["module_cert_dates"]["py"]
+
+
+def test_report_csv_formula_escape_and_in_progress(isolate_runtime):
+    core.add_user("u1", "=CMD('calc')", "u1@example.com", "secret123")
+    core.start("u1", "py", "+1+1")
+    csv_text = core.report_csv(core.load()["users"]["u1"]).decode("utf-8-sig")
+    assert "'=CMD('calc')" in csv_text
+    assert "'+1+1" in csv_text
+    assert ";en cours;" in csv_text
+
+
+def test_send_pending_disconnected_and_missing_to(isolate_runtime, monkeypatch):
+    outbox = isolate_runtime / "outbox"
+    outbox.mkdir()
+    (outbox / "broken.eml").write_text("Subject: No To Header\n\nBody\n", "utf-8")
+    assert core.send_pending() == (0, 0)
+
+    (isolate_runtime / "smtp.json").write_text("{corrupt", "utf-8")
+    assert core.gmail_address() is None
+
+    monkeypatch.setattr(core, "gmail_address", lambda: "sender@gmail.com")
+    monkeypatch.setattr(core, "deliver", lambda msg: (_ for _ in ()).throw(ValueError("nope")))
+    sent, failed = core.send_pending()
+    assert (sent, failed) == (0, 1)
+
+
+def test_learning_why_text_handles_multidigit(monkeypatch):
+    monkeypatch.setitem(learning.WHY, "py", learning.WHY["py"] + ["Onzième explication."])
+    assert learning.why_text("py0") == learning.WHY["py"][0]
+    assert learning.why_text("py10") == "Onzième explication."
+
+
+def test_routes_headers_html_and_quiz_edges(isolate_runtime):
+    core.add_user("a", "Admin", "admin@test.com", "secret123", "admin")
+    core.add_user("u1", "Amine", "amine@test.com", "secret123")
+    client = app.test_client()
+
+    fav = client.get("/favicon.ico")
+    assert fav.status_code == 404
+    assert fav.headers["X-Content-Type-Options"] == "nosniff"
+    assert fav.headers["X-Frame-Options"] == "SAMEORIGIN"
+    assert fav.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+
+    home_res = client.get("/")
+    assert home_res.status_code == 200
+    html = home_res.get_data(as_text=True)
+    assert "<!doctype html>" in html.lower()
+    assert "<main" in html and 'id="apropos"' in html
+    assert html.index("<main") < html.index('id="apropos"')
+    assert "ENSET" in html and "Apprendo" not in html
+
+    assert client.get("/register").status_code == 200
+    _login(client, "amine@test.com")
+    assert client.get("/u/u1").status_code == 200
+    assert client.get("/u/u1/lesson/py").status_code == 200
+
+    a = core.start("u1", "py", "reg-seed")
+    assert client.get(f"/u/u1/quiz/{a['id']}").status_code == 200
+    token = _csrf(client)
+    res_save = client.post(
+        f"/u/u1/quiz/{a['id']}",
+        data={"csrf": token, a["qids"][0]: core.BANK[a["qids"][0]]["good"]},
+    )
+    assert res_save.status_code == 302
+
+    res_fin = client.post(
+        f"/u/u1/quiz/{a['id']}",
+        data={"csrf": token, "action": "finish", **{q: core.BANK[q]["good"] for q in a["qids"]}},
+    )
+    assert res_fin.status_code == 302
+    assert client.get(f"/u/u1/review/{a['id']}").status_code == 200
+
+    core.add_user("u2", "Salma", "salma@test.com", "secret123")
+    a2 = core.start("u2", "py", "lock-seed")
+    _login(client, "salma@test.com")
+    token2 = _csrf(client)
+    core.set_lock("py", True)
+    locked_post = client.post(
+        f"/u/u2/quiz/{a2['id']}",
+        data={"csrf": token2, "action": "finish"},
+    )
+    assert locked_post.status_code == 403
+    core.set_lock("py", False)
+
+    _login(client, "admin@test.com")
+    assert client.get("/admin").status_code == 200
+    assert client.get("/admin/gmail").status_code == 200
+    token_admin = _csrf(client)
+    create_res = client.post(
+        "/admin",
+        data={
+            "csrf": token_admin,
+            "name": "Second Admin",
+            "email": "admin2@test.com",
+            "password": "secret123",
+            "role": "admin",
+        },
+        follow_redirects=True,
+    )
+    assert create_res.status_code == 200
+    admin_html = create_res.get_data(as_text=True)
+    assert "Second Admin" in admin_html
+    assert "Compte administrateur créé" in admin_html
+
+
+def test_skill_aggregation_sums_instead_of_overwriting(isolate_runtime):
+    core.add_user("u1", "Test", "t@test.com", "secret123")
+    db = core.load()
+    db["users"]["u1"]["attempts"] = [
+        {
+            "id": "a1",
+            "module": "py",
+            "seed": "s1",
+            "qids": ["py0"],
+            "answers": {"py0": "float"},
+            "done": True,
+            "passed": False,
+            "score": 50.0,
+            "skills": {"Types": [1, 2], "ZeroTest": [0, 0]},
+            "date": "01/01/2026 10:00",
+        },
+        {
+            "id": "a2",
+            "module": "py",
+            "seed": "s2",
+            "qids": ["py0"],
+            "answers": {"py0": "float"},
+            "done": True,
+            "passed": True,
+            "score": 100.0,
+            "skills": {"Types": [3, 3]},
+            "date": "02/01/2026 10:00",
+        },
+    ]
+    core.save(db)
+    client = app.test_client()
+    _login(client, "t@test.com")
+    res = client.get("/u/u1")
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+    assert "80 % · Acquise" in html
