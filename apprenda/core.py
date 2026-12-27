@@ -75,8 +75,8 @@ def _valid_email(email):
     )
 
 
-def add_user(uid, name, email, password=None, role="user"):
-    db = load()
+def check_new_user(name, email, password=None, db=None):
+    db = db if db is not None else load()
     clean_name = (name or "").strip()
     clean_email = (email or "").strip().lower()
     if not clean_name:
@@ -87,17 +87,32 @@ def add_user(uid, name, email, password=None, role="user"):
         raise ValueError("Cette adresse e-mail est déjà utilisée.")
     if password is not None and len(password) < 8:
         raise ValueError("Le mot de passe doit contenir au moins 8 caractères.")
+    return clean_name, clean_email, password
+
+
+def add_user(uid, name, email, password=None, role="user", password_hash=None):
+    db = load()
+    clean_name, clean_email, password = check_new_user(name, email, password, db)
     rec = {
         "name": clean_name,
         "email": clean_email,
         "role": role,
         "attempts": [],
-        "password": hashed(password) if password else None,
+        "password": password_hash or (hashed(password) if password else None),
     }
     if database.using_postgres(DB):
         database.insert_user(uid, rec, DB)
     else:
         db["users"][uid] = rec
+        save(db)
+
+
+def set_password(uid, password):
+    if database.using_postgres(DB):
+        database.update_password(uid, hashed(password), DB)
+    else:
+        db = load()
+        db["users"][uid]["password"] = hashed(password)
         save(db)
 
 
@@ -431,7 +446,8 @@ def deliver(msg):
     if not cfg:
         raise ValueError("Configuration SMTP manquante.")
     del msg["From"]
-    msg["From"] = cfg["from_addr"]
+    sender = cfg["from_addr"]
+    msg["From"] = sender if "<" in sender else f"ENSET Mohammedia <{sender}>"
     with _smtp(cfg["username"], cfg["password"], host=cfg["host"], port=cfg["port"], use_tls=cfg["use_tls"]) as s:
         s.send_message(msg)
 
@@ -441,8 +457,12 @@ def send_mail(user, mid=None):
     cert = user["module_certs"][mid] if mid else user["cert"]
     msg = EmailMessage()
     msg["From"], msg["To"] = "formation@example.com", user["email"]
-    msg["Subject"] = "Votre certificat de réussite"
-    msg.set_content(f"Bravo {user['name']} ! Votre certificat est joint.")
+    msg["Subject"] = "Votre certificat de réussite — ENSET Mohammedia"
+    msg.set_content(
+        f"Bonjour {user['name']},\n\n"
+        "Félicitations pour votre réussite ! Vous trouverez votre certificat en pièce jointe.\n\n"
+        "Cordialement,\nL'équipe de formation — ENSET Mohammedia\n"
+    )
     msg.add_attachment(
         certificate_pdf(user, mid),
         maintype="application",

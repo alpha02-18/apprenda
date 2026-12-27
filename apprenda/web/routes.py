@@ -2,7 +2,7 @@
 import secrets
 import uuid
 from flask import Response, abort, g, redirect, render_template_string, request, session, url_for
-from apprenda import core, database, symbolic
+from apprenda import core, database, symbolic, verification
 from apprenda.web.design import (
     BRAND_LOGO_SVG,
     CSRF,
@@ -36,11 +36,59 @@ AUTH = HEAD + """<main class="page-main page-auth">
         <label for="auth-password">Mot de passe</label>
         <input class="input" id="auth-password" name="password" type="password" minlength="8" autocomplete="{{'new-password' if register else 'current-password'}}" placeholder="Minimum 8 caractères" required>
       </div>
+      {% if not register %}<p style="text-align:right;margin:0 0 8px"><a href="/forgot">Mot de passe oublié ?</a></p>{% endif %}
       <button type="submit" class="btn btn-lg btn-block" style="margin-top:6px">{{'Créer mon compte' if register else 'Se connecter'}}</button>
     </form>
     <p class="auth-switch">
       {% if register %}Déjà inscrit ? <a href="/login">Se connecter</a>{% else %}Nouveau ici ? <a href="/register">Créer un compte</a>{% endif %}
     </p>
+  </div>
+</main>""" + FOOT
+
+CONFIRM = HEAD + """<main class="page-main page-auth">
+  <div class="auth-card">
+    <div class="auth-header">
+      <h1>Vérifiez votre e-mail</h1>
+      <p>Saisissez le code à 6 chiffres reçu par e-mail (pensez au dossier spam).</p>
+    </div>
+    {% if error %}<div class="alert alert-err" role="alert"><span>{{error}}</span></div>{% endif %}
+    <form method="post">""" + CSRF + """
+      <div class="field">
+        <label for="auth-code">Code de vérification</label>
+        <input class="input" id="auth-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+      </div>
+      <button type="submit" class="btn btn-lg btn-block">Confirmer</button>
+    </form>
+    <p class="auth-switch"><a href="/register">Recommencer l'inscription</a></p>
+  </div>
+</main>""" + FOOT
+
+FORGOT = HEAD + """<main class="page-main page-auth">
+  <div class="auth-card">
+    <div class="auth-header">
+      <h1>Mot de passe oublié</h1>
+      <p>{{'Si un compte existe pour cette adresse, un code a été envoyé (pensez aux spams).' if step == 2 else 'Saisissez votre adresse e-mail pour recevoir un code.'}}</p>
+    </div>
+    {% if error %}<div class="alert alert-err" role="alert"><span>{{error}}</span></div>{% endif %}
+    <form method="post" action="{{'/reset' if step == 2 else '/forgot'}}">""" + CSRF + """
+      {% if step == 2 %}
+      <div class="field">
+        <label for="reset-code">Code reçu</label>
+        <input class="input" id="reset-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+      </div>
+      <div class="field">
+        <label for="reset-password">Nouveau mot de passe</label>
+        <input class="input" id="reset-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+      </div>
+      {% else %}
+      <div class="field">
+        <label for="forgot-email">Adresse e-mail</label>
+        <input class="input" id="forgot-email" name="email" type="email" required>
+      </div>
+      {% endif %}
+      <button type="submit" class="btn btn-lg btn-block">{{'Changer le mot de passe' if step == 2 else 'Recevoir le code'}}</button>
+    </form>
+    <p class="auth-switch"><a href="/login">Retour à la connexion</a>{% if step == 2 %} • <a href="/forgot">Demander un nouveau code</a>{% endif %}</p>
   </div>
 </main>""" + FOOT
 
@@ -480,7 +528,7 @@ def register_routes(app):
             return
         g.db = core.load()
         g.me = g.db["users"].get(session.get("uid"))
-        if request.endpoint in ("signin", "register", "home", "verify_cert"):
+        if request.endpoint in ("signin", "register", "confirm_email", "forgot", "reset_password", "home", "verify_cert"):
             return
         if not g.me:
             return redirect(url_for("signin"))
@@ -514,18 +562,59 @@ def register_routes(app):
     def register():
         error = None
         if request.method == "POST":
-            uid = uuid.uuid4().hex
+            fields = [request.form.get(k, "") for k in ("name", "email", "password")]
             try:
-                core.add_user(
-                    uid,
-                    request.form.get("name", ""),
-                    request.form.get("email", ""),
-                    request.form.get("password", ""),
-                )
+                if core.smtp_source():
+                    session["pending"] = verification.start(*fields)
+                    return redirect(url_for("confirm_email"))
+                # Sans SMTP configuré, aucun code ne peut être envoyé.
+                uid = uuid.uuid4().hex
+                core.add_user(uid, *fields)
                 return open_session(uid)
             except ValueError as e:
                 error = str(e)
+            except core.MAIL_ERRORS:
+                error = "Impossible d'envoyer le code. Réessayez plus tard."
         return render_template_string(AUTH, register=True, error=error, active_nav="")
+
+    @app.route("/register/confirmer", methods=["GET", "POST"])
+    def confirm_email():
+        key = session.get("pending")
+        if not key:
+            return redirect(url_for("register"))
+        error = None
+        if request.method == "POST":
+            try:
+                return open_session(verification.confirm(key, request.form.get("code", "")))
+            except ValueError as e:
+                error = str(e)
+        return render_template_string(CONFIRM, error=error, active_nav="")
+
+    @app.route("/forgot", methods=["GET", "POST"])
+    def forgot():
+        error = None
+        if request.method == "POST":
+            try:
+                session["reset"] = verification.start_reset(request.form.get("email", ""))
+                return redirect(url_for("reset_password"))
+            except ValueError as e:
+                error = str(e)
+        return render_template_string(FORGOT, step=1, error=error, active_nav="")
+
+    @app.route("/reset", methods=["GET", "POST"])
+    def reset_password():
+        key = session.get("reset")
+        if not key:
+            return redirect(url_for("forgot"))
+        error = None
+        if request.method == "POST":
+            try:
+                verification.reset(key, request.form.get("code", ""), request.form.get("password", ""))
+                session.pop("reset", None)
+                return redirect(url_for("signin"))
+            except ValueError as e:
+                error = str(e)
+        return render_template_string(FORGOT, step=2, error=error, active_nav="")
 
     @app.post("/logout")
     def logout():
