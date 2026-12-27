@@ -1,74 +1,75 @@
-# Apprendo
+# Apprenda — ENSET Mohammedia (Plateforme Python)
 
-An interactive training platform built with Python and Flask, with progress tracking and PDF certificates. The interface is in French.
+Interactive Python training platform built with Flask, Supabase PostgreSQL (`psycopg`), SymPy, and ReportLab PDF certificates. The web interface is in French with light and pure-black dark modes.
 
-## Features
-- 3 modules (Python basics, data analysis, symbolic calculation) and a bank of 30 questions
-- Short lessons, quiz corrections with explanations, and skill progress bars
-- 5-question quizzes drawn without repetition from a reproducible seed
-- Weighted scores, feedback per skill, 70 % pass mark, 3 attempts per module
-- Module prerequisites and save/resume
-- Learner and administrator accounts
-- Certificates per module (sent by the admin) and a final certificate (automatic)
-- CSV report per learner
+## Project Architecture
+
+```text
+app.py                  # Root entrypoint (creates app, initializes DB/accounts, runs Flask)
+.env                    # Local secrets: DB, SMTP, SECRET_KEY (gitignored)
+.env.example            # Safe configuration template
+pytest.ini              # Pytest configuration (testpaths = tests)
+requirements.txt        # Python dependencies
+static/
+  style.css             # ENSET design system (light & neutral-black dark modes)
+  app.js                # Theme switch, live search, certificate preview, modals, quiz counter
+apprenda/
+  __init__.py           # Flask app factory (`create_app`)
+  config.py             # Loads `.env` safely via `python-dotenv`
+  database.py           # Supabase PostgreSQL (`psycopg`) + local JSON fallback
+  core.py               # Curriculum, auth, quiz engine, scoring, certificates, CSV, SMTP/outbox
+  certificate.py        # Official ENSET Mohammedia ReportLab PDF renderer
+  extra.py              # Additional unwired curriculum modules
+  web/
+    design.py           # Shared HTML5 layout, icons, module/certificate view-models
+    home.py             # Public home route (`/`) and shared Jinja context
+    learning.py         # Lessons, explanations, and `/u/<uid>/lesson`, `/u/<uid>/review`
+    routes.py           # Guard/CSRF/RBAC, auth, dashboard, quiz, downloads, admin, SMTP, error pages
+tests/
+  conftest.py           # Autouse isolation fixture (forces temp JSON DB & clears SMTP env)
+  test_admin.py
+  test_auth.py
+  test_database.py
+  test_regressions.py
+  test_scenario.py
+```
 
 ## Installation
-Requires Python 3.9 or newer. Run these commands inside the project folder.
 
-Windows (PowerShell):
+Requires Python 3.9 or newer:
 
-    python -m venv .venv
-    .venv\Scripts\Activate.ps1
-    python -m pip install flask sympy reportlab cryptography pytest
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
 
-macOS / Linux:
+## Configuration (`.env`)
 
-    python3 -m venv .venv
-    source .venv/bin/activate
-    python -m pip install flask sympy reportlab cryptography pytest
+Copy `.env.example` to `.env` and fill in your values (never commit `.env`):
 
-## Usage
+- **Security**: `SECRET_KEY`, `COOKIE_SECURE` (`1` in HTTPS production), `FLASK_DEBUG` (`0`).
+- **PostgreSQL / Supabase**: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSLMODE=require` (and optional `DATABASE_URL`). Connection kwargs pass the password directly so special characters like `@` are handled safely.
+- **SMTP / Gmail**: create an App Password after enabling 2-Step Verification at <https://myaccount.google.com/apppasswords>, then fill `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM` in `.env` (or configure Gmail in **Administration > Configuration SMTP**). Without SMTP credentials, certificate emails are saved to `outbox/`.
 
-    python app.py
+## Running the App
 
-Open http://127.0.0.1:5000. Press Ctrl+C to stop.
+```powershell
+python app.py
+```
 
-| Account | Login |
-|---|---|
-| Administrator | `admin@example.com`; the password is printed in the terminal when the account is created |
-| Demo learner | `amine@example.com` / `demo1234` |
-
-To choose the admin password, set `ADMIN_PASSWORD` before the first start.
-
-## Administrator guide
-- Lock or open each module's quiz
-- Generate and send certificates to everyone who passed a module
-- Create accounts, give back attempts, delete learners, export reports
-
-## Gmail setup
-1. Turn on 2-Step Verification in your Google account.
-2. Create an app password at https://myaccount.google.com/apppasswords
-3. In the app, open **Administration > Connexion Gmail** and enter the address and app password.
-4. Click **Envoyer les e-mails en attente** to send queued messages.
-
-Without Gmail, messages are stored in `outbox/`.
+Open `http://127.0.0.1:5000`. On first run, `core.init_app_data()` creates the PostgreSQL schema (`users`, `attempts`, `module_certificates`, `module_locks`), seeds demo learners (`amine@example.com` / `demo1234`), and creates the admin account (`admin@example.com`, password printed once unless `ADMIN_PASSWORD` is set).
 
 ## Tests
 
-    python -m pytest
+All tests live in `tests/` and run completely isolated on a temporary JSON database (never touching Supabase or sending real emails):
 
-## Project structure
-| File | Role |
-|---|---|
-| `app.py` | Web routes and pages |
-| `core.py` | Questions, quizzes, accounts, certificates, e-mail |
-| `learning.py` | Lessons and corrections |
-| `home.py` | Public home page (add your logo as `static/logo.png`) |
-| `design.py` | Shared layout, light and dark themes |
-| `test_*.py` | Tests for the scenarios, access rights and admin actions |
+```powershell
+python -m pytest -v
+```
 
-## Private files
-Created while the app runs: `data.json`, `secret.key`, `mail.key`, `smtp.json`, `outbox/`. Do not share or publish them. Deleting `data.json` erases all accounts and results.
+## Security Notes
 
-## Limitations
-Built for local use. Before going online: remove demo accounts, add HTTPS, limit login attempts, use a production server and a real database.
+- Keep `.env`, `secret.key`, `mail.key`, `smtp.json`, `data.json`, and `outbox/` out of Git.
+- If secrets or runtime files were previously committed in Git history, untrack them with `git rm --cached` and rotate `SECRET_KEY`, database password, and Gmail App Password.
+- Before public deployment: remove demo accounts, enable HTTPS (`COOKIE_SECURE=1`), add login rate limiting, and serve behind a production WSGI server.
