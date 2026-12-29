@@ -13,7 +13,7 @@ from apprenda.web.design import (
     build_module_cards,
 )
 
-AUTH = HEAD + """<main class="page-main page-auth">
+AUTH = "{% set page_title = 'Créer un compte' if register else 'Connexion' %}" + HEAD + """<main id="contenu" class="page-main page-auth">
   <div class="auth-card">
     <div class="auth-header">
       <div class="auth-logo">{% if logo %}<img class="brand-logo-img brand-logo-light" src="{{logo_light}}" alt="ENSET Mohammedia"><img class="brand-logo-img brand-logo-dark" src="{{logo_dark}}" alt="ENSET Mohammedia">{% else %}""" + BRAND_LOGO_SVG + """{% endif %}</div>
@@ -21,22 +21,23 @@ AUTH = HEAD + """<main class="page-main page-auth">
       <p>{{'Rejoignez la plateforme de formation Python ENSET Mohammedia.' if register else 'Accédez à vos cours, quiz et certificats officiels.'}}</p>
     </div>
     {% if error %}<div class="alert alert-err" role="alert"><span>{{error}}</span></div>{% endif %}
+    {% if message %}<div class="alert alert-ok" role="status"><span>{{message}}</span></div>{% endif %}
     <form method="post">""" + CSRF + """
       {% if register %}
       <div class="field">
         <label for="auth-name">Nom complet</label>
-        <input class="input" id="auth-name" name="name" autocomplete="name" placeholder="Ex. Mohamed Amine" required>
+        <input class="input" id="auth-name" name="name" autocomplete="name" placeholder="Ex. Mohamed Amine" value="{{form.get('name', '') if form else ''}}" required>
       </div>
       {% endif %}
       <div class="field">
         <label for="auth-email">Adresse e-mail</label>
-        <input class="input" id="auth-email" name="email" type="email" autocomplete="{{'email' if register else 'username'}}" placeholder="nom@exemple.com" required>
+        <input class="input" id="auth-email" name="email" type="email" autocomplete="{{'email' if register else 'username'}}" placeholder="nom@exemple.com" value="{{form.get('email', '') if form else ''}}" required>
       </div>
       <div class="field">
         <label for="auth-password">Mot de passe</label>
-        <input class="input" id="auth-password" name="password" type="password" minlength="8" autocomplete="{{'new-password' if register else 'current-password'}}" placeholder="Minimum 8 caractères" required>
+        <input class="input" id="auth-password" name="password" type="password" {% if register %}minlength="8" autocomplete="new-password" placeholder="Minimum 8 caractères"{% else %}autocomplete="current-password" placeholder="Votre mot de passe"{% endif %} required>
       </div>
-      {% if not register %}<p style="text-align:right;margin:0 0 8px"><a href="/forgot">Mot de passe oublié ?</a></p>{% endif %}
+      {% if not register %}<p class="auth-forgot"><a href="/forgot">Mot de passe oublié ?</a></p>{% endif %}
       <button type="submit" class="btn btn-lg btn-block" style="margin-top:6px">{{'Créer mon compte' if register else 'Se connecter'}}</button>
     </form>
     <p class="auth-switch">
@@ -45,7 +46,7 @@ AUTH = HEAD + """<main class="page-main page-auth">
   </div>
 </main>""" + FOOT
 
-CONFIRM = HEAD + """<main class="page-main page-auth">
+CONFIRM = "{% set page_title = 'Vérification' %}" + HEAD + """<main id="contenu" class="page-main page-auth">
   <div class="auth-card">
     <div class="auth-header">
       <h1>Vérifiez votre e-mail</h1>
@@ -63,7 +64,7 @@ CONFIRM = HEAD + """<main class="page-main page-auth">
   </div>
 </main>""" + FOOT
 
-FORGOT = HEAD + """<main class="page-main page-auth">
+FORGOT = "{% set page_title = 'Mot de passe oublié' %}" + HEAD + """<main id="contenu" class="page-main page-auth">
   <div class="auth-card">
     <div class="auth-header">
       <h1>Mot de passe oublié</h1>
@@ -83,7 +84,7 @@ FORGOT = HEAD + """<main class="page-main page-auth">
       {% else %}
       <div class="field">
         <label for="forgot-email">Adresse e-mail</label>
-        <input class="input" id="forgot-email" name="email" type="email" required>
+        <input class="input" id="forgot-email" name="email" type="email" autocomplete="email" placeholder="nom@exemple.com" value="{{form.get('email', '') if form else ''}}" required>
       </div>
       {% endif %}
       <button type="submit" class="btn btn-lg btn-block">{{'Changer le mot de passe' if step == 2 else 'Recevoir le code'}}</button>
@@ -92,7 +93,7 @@ FORGOT = HEAD + """<main class="page-main page-auth">
   </div>
 </main>""" + FOOT
 
-ADMIN = HEAD + """<main class="page-main page-admin">
+ADMIN = "{% set page_title = 'Administration' %}" + HEAD + """<main id="contenu" class="page-main page-admin">
   <div class="admin-hero-bar">
     <div class="admin-hero-copy">
       <span class="admin-eyebrow">
@@ -120,7 +121,7 @@ ADMIN = HEAD + """<main class="page-main page-admin">
       </span>
       <div class="admin-kpi-body">
         <strong>{{stats.total_learners}}</strong>
-        <div class="admin-kpi-meta"><span>Apprenants</span><em class="kpi-trend">↑ {{stats.total_attempts}} essais</em></div>
+        <div class="admin-kpi-meta"><span>Apprenants</span><em class="kpi-trend">{{stats.total_attempts}} essais</em></div>
       </div>
     </div>
 
@@ -129,8 +130,8 @@ ADMIN = HEAD + """<main class="page-main page-admin">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"/></svg>
       </span>
       <div class="admin-kpi-body">
-        <strong>{{stats.pass_rate}}%</strong>
-        <div class="admin-kpi-meta"><span>Taux de réussite</span><em class="kpi-trend">↑ {{stats.completed_attempts}} terminés</em></div>
+        <strong>{{stats.pass_rate}} %</strong>
+        <div class="admin-kpi-meta"><span>Taux de réussite</span><em class="kpi-trend">{{stats.completed_attempts}} terminés</em></div>
       </div>
     </div>
 
@@ -139,8 +140,8 @@ ADMIN = HEAD + """<main class="page-main page-admin">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
       </span>
       <div class="admin-kpi-body">
-        <strong>{{stats.avg_score}}%</strong>
-        <div class="admin-kpi-meta"><span>Score moyen</span><em class="kpi-trend">↑ {{stats.certified_rate}}% cert.</em></div>
+        <strong>{{stats.avg_score|num}} %</strong>
+        <div class="admin-kpi-meta"><span>Score moyen</span><em class="kpi-trend">{{stats.certified_rate}} % certifiés</em></div>
       </div>
     </div>
 
@@ -170,28 +171,28 @@ ADMIN = HEAD + """<main class="page-main page-admin">
             <p id="admin-chart-subtitle">{{stats.timeline['6m'].subtitle}}</p>
           </div>
         </div>
-        <div class="admin-period-tabs" role="tablist" aria-label="Période">
-          <button type="button" class="admin-period-btn active" data-period="6m" aria-selected="true">6 mois</button>
-          <button type="button" class="admin-period-btn" data-period="1y" aria-selected="false">1 an</button>
-          <button type="button" class="admin-period-btn" data-period="all" aria-selected="false">Tout</button>
+        <div class="admin-period-tabs" role="group" aria-label="Période">
+          <button type="button" class="admin-period-btn active" data-period="6m" aria-pressed="true">6 mois</button>
+          <button type="button" class="admin-period-btn" data-period="1y" aria-pressed="false">1 an</button>
+          <button type="button" class="admin-period-btn" data-period="all" aria-pressed="false">Tout</button>
         </div>
       </div>
       <div class="admin-chart-stage">
-        <svg id="admin-perf-svg" viewBox="0 0 600 220" preserveAspectRatio="none" aria-label="Graphique d'évolution des performances"></svg>
+        <svg id="admin-perf-svg" viewBox="0 0 600 220" role="img" aria-label="Graphique d'évolution des performances"></svg>
       </div>
     </div>
 
     <div class="panel-card admin-donut-card">
       <div class="admin-donut-wrap">
-        <svg class="admin-donut-svg" viewBox="0 0 140 140" aria-label="Performance moyenne {{stats.avg_score}} %">
+        <svg class="admin-donut-svg" viewBox="0 0 140 140" aria-label="Performance moyenne {{stats.avg_score|num}} %">
           <circle class="admin-donut-track" cx="70" cy="70" r="54" fill="none" stroke-width="14"></circle>
           {% for seg in stats.donut_segments %}
-          <circle cx="70" cy="70" r="54" fill="none" stroke="{{seg.color}}" stroke-width="14" stroke-linecap="round"
+          <circle cx="70" cy="70" r="54" fill="none" stroke="{{seg.color}}" stroke-width="14"
                   stroke-dasharray="{{seg.dash}}" stroke-dashoffset="{{seg.offset}}" transform="rotate(-90 70 70)"></circle>
           {% endfor %}
         </svg>
         <div class="admin-donut-center">
-          <strong>{{stats.avg_score}}%</strong>
+          <strong>{{stats.avg_score|num}} %</strong>
           <span>Performance<br>moyenne</span>
         </div>
       </div>
@@ -199,7 +200,7 @@ ADMIN = HEAD + """<main class="page-main page-admin">
         {% for seg in stats.donut_segments %}
         <li>
           <span class="admin-legend-name"><i style="background:{{seg.color}}"></i>{{seg.title}}</span>
-          <strong>{{seg.avg_score}}%</strong>
+          <strong>{{seg.avg_score|num}} %</strong>
         </li>
         {% endfor %}
       </ul>
@@ -215,16 +216,18 @@ ADMIN = HEAD + """<main class="page-main page-admin">
         </svg>
         <h3>Activité récente</h3>
       </div>
-      <a class="admin-activity-more" href="#apprenants">Voir plus →</a>
+      <a class="admin-activity-more" href="/admin/bilan">Voir le bilan →</a>
     </div>
     <ul class="admin-activity-list">
       {% for ev in stats.recent_activity %}
       <li class="admin-activity-row">
-        <span class="admin-activity-dot {{'dot-cert' if ev.kind == 'cert' else 'dot-quiz' if ev.kind == 'quiz' else 'dot-user'}}" aria-hidden="true">
+        <span class="admin-activity-dot {{'dot-cert' if ev.kind == 'cert' else 'dot-quiz' if ev.kind == 'quiz' else 'dot-try' if ev.kind == 'try' else 'dot-user'}}" aria-hidden="true">
           {% if ev.kind == 'cert' %}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
           {% elif ev.kind == 'quiz' %}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"></path></svg>
+          {% elif ev.kind == 'try' %}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>
           {% else %}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><line x1="19" y1="8" x2="19" y2="14"></line><line x1="22" y1="11" x2="16" y2="11"></line></svg>
           {% endif %}
@@ -250,7 +253,7 @@ ADMIN = HEAD + """<main class="page-main page-admin">
         <div class="skill-row">
           <div class="skill-head">
             <strong>{{ms.title}}</strong>
-            <small>{{ms.passed_users}}/{{stats.total_learners}} validés ({{ms.pass_rate}} %) · moy. {{ms.avg_score}} % · {{ms.attempts}} tentatives</small>
+            <small>{{ms.passed_users}}/{{stats.total_learners}} validés ({{ms.pass_rate}} %) · moy. {{ms.avg_score|num}} % · {{ms.attempts}} tentatives</small>
           </div>
           <div class="meter"><i style="width:{{ms.pass_rate}}%"></i></div>
         </div>
@@ -290,7 +293,7 @@ ADMIN = HEAD + """<main class="page-main page-admin">
           <form method="post" action="/admin/module/{{m}}/{{'open' if m in locked else 'lock'}}">""" + CSRF + """
             <button type="submit" class="btn btn-alt btn-sm">{{'Ouvrir le quiz' if m in locked else 'Verrouiller'}}</button>
           </form>
-          <form method="post" action="/admin/module/{{m}}/certify">""" + CSRF + """
+          <form method="post" action="/admin/module/{{m}}/certify" data-confirm="Générer les attestations du module « {{info.title}} » et les envoyer par e-mail aux apprenants qui l'ont validé ?">""" + CSRF + """
             <button type="submit" class="btn btn-sm">Générer et envoyer</button>
           </form>
         </div>
@@ -316,9 +319,9 @@ ADMIN = HEAD + """<main class="page-main page-admin">
             <tr>
               <td><a href="/u/{{k}}" style="color:var(--brand-text);font-weight:600">{{u.name}}</a><br><small style="color:var(--mute)">{{u.email}}</small></td>
               <td style="min-width:130px">
-                <div class="meter-row" style="margin:0"><div class="meter"><i style="width:{{ls.progress_pct}}%"></i></div><span class="meter-pct">{{ls.progress_pct}}%</span></div>
+                <div class="meter-row" style="margin:0"><div class="meter"><i style="width:{{ls.progress_pct}}%"></i></div><span class="meter-pct">{{ls.progress_pct}} %</span></div>
               </td>
-              <td>{% if ls.avg_score is not none %}<span class="badge {{'badge-ok' if ls.avg_score >= 70 else 'badge-warn'}}">{{ls.avg_score}} %</span>{% else %}<small style="color:var(--mute)">—</small>{% endif %}</td>
+              <td>{% if ls.avg_score is not none %}<span class="badge {{'badge-ok' if ls.avg_score >= 70 else 'badge-warn'}}">{{ls.avg_score|num}} %</span>{% else %}<small style="color:var(--mute)">—</small>{% endif %}</td>
               <td>{{u.attempts|length}}</td>
               <td>
                 {% if u.cert %}<a class="badge badge-ok" href="/u/{{k}}/certificat.pdf" style="margin:2px">Certificat final</a>{% endif %}
@@ -328,9 +331,8 @@ ADMIN = HEAD + """<main class="page-main page-admin">
                 <div class="actions-cell">
                   <a class="btn btn-alt btn-sm" href="/u/{{k}}/bilan.csv" title="Télécharger le relevé tableur">Relevé</a>
                   <button type="button" class="btn btn-alt btn-sm" data-user-detail="/u/{{k}}/detail" title="Afficher les détails de l'apprenant">Détail</button>
-                  <form method="post" action="/admin/{{k}}/reset">""" + CSRF + """<button type="submit" class="btn btn-alt btn-sm">Réinitialiser</button></form>
-                  <form method="post" action="/admin/{{k}}/delete" style="display:inline-flex;align-items:center;gap:6px">""" + CSRF + """
-                    <label class="confirm-check"><input type="checkbox" required> Confirmer</label>
+                  <form method="post" action="/admin/{{k}}/reset" data-confirm="Réinitialiser les tentatives de {{u.name}} ? Ses résultats seront effacés définitivement." data-confirm-danger>""" + CSRF + """<button type="submit" class="btn btn-alt btn-sm">Réinitialiser</button></form>
+                  <form method="post" action="/admin/{{k}}/delete" data-confirm="Supprimer le compte de {{u.name}} ? Cette action est irréversible." data-confirm-danger>""" + CSRF + """
                     <button type="submit" class="btn btn-danger-outline btn-sm">Supprimer</button>
                   </form>
                 </div>
@@ -352,10 +354,10 @@ ADMIN = HEAD + """<main class="page-main page-admin">
     </div>
     <div class="panel-card">
       <form method="post" class="inline-form-grid">""" + CSRF + """
-        <div class="field" style="margin:0"><label for="new-name">Nom</label><input class="input" id="new-name" name="name" placeholder="Nom complet" required></div>
-        <div class="field" style="margin:0"><label for="new-email">E-mail</label><input class="input" id="new-email" name="email" type="email" placeholder="nom@exemple.com" required></div>
-        <div class="field" style="margin:0"><label for="new-pwd">Mot de passe</label><input class="input" id="new-pwd" name="password" type="password" minlength="8" placeholder="8 caractères min." required></div>
-        <div class="field" style="margin:0"><label for="new-role">Rôle</label><select class="input" id="new-role" name="role"><option value="user">Apprenant</option><option value="admin">Administrateur</option></select></div>
+        <div class="field" style="margin:0"><label for="new-name">Nom</label><input class="input" id="new-name" name="name" placeholder="Nom complet" value="{{form.get('name', '') if form else ''}}" required></div>
+        <div class="field" style="margin:0"><label for="new-email">E-mail</label><input class="input" id="new-email" name="email" type="email" placeholder="nom@exemple.com" value="{{form.get('email', '') if form else ''}}" required></div>
+        <div class="field" style="margin:0"><label for="new-pwd">Mot de passe</label><input class="input" id="new-pwd" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="8 caractères min." required></div>
+        <div class="field" style="margin:0"><label for="new-role">Rôle</label><select class="input" id="new-role" name="role"><option value="user">Apprenant</option><option value="admin" {{'selected' if form and form.get('role') == 'admin'}}>Administrateur</option></select></div>
         <button type="submit" class="btn" style="height:40px">Créer le compte</button>
       </form>
     </div>
@@ -380,7 +382,7 @@ ADMIN = HEAD + """<main class="page-main page-admin">
   {% endif %}
 </main>""" + FOOT
 
-ADMIN_BILAN = HEAD + """<main class="page-main page-admin">
+ADMIN_BILAN = "{% set page_title = 'Bilan' %}" + HEAD + """<main id="contenu" class="page-main page-admin">
   <a class="back-link" href="/admin">← Retour à l'espace administrateur</a>
   <div class="admin-hero-bar">
     <div class="admin-hero-copy">
@@ -410,7 +412,7 @@ ADMIN_BILAN = HEAD + """<main class="page-main page-admin">
   </div>
 
   <div class="panel-card bilan-toolbar-card">
-    <div class="bilan-filter-pills" role="tablist" aria-label="Filtrer par statut">
+    <div class="bilan-filter-pills" role="group" aria-label="Filtrer par statut">
       <button type="button" class="bilan-pill {{'active' if status_filter == 'all'}}" data-bilan-status="all">Tous <span class="bilan-pill-count">{{counts.all}}</span></button>
       <button type="button" class="bilan-pill {{'active' if status_filter == 'validated'}}" data-bilan-status="validated">Validés <span class="bilan-pill-count">{{counts.validated}}</span></button>
       <button type="button" class="bilan-pill {{'active' if status_filter == 'in_progress'}}" data-bilan-status="in_progress">En cours <span class="bilan-pill-count">{{counts.in_progress}}</span></button>
@@ -465,14 +467,14 @@ ADMIN_BILAN = HEAD + """<main class="page-main page-admin">
             {% for mid in modules %}
             {% set ms = r.mod_states[mid] %}
             <td>
-              <span class="badge badge-{{ms.badge}}">{{ms.label}}</span>
+              <span class="badge badge-{{ms.badge}}">{{(ms.best_score|num) ~ ' %' if ms.key in ('passed', 'failed') and ms.best_score is not none else ms.label}}</span>
             </td>
             {% endfor %}
             <td style="min-width:120px">
-              <div class="meter-row" style="margin:0"><div class="meter"><i style="width:{{r.progress_pct}}%"></i></div><span class="meter-pct">{{r.progress_pct}}%</span></div>
+              <div class="meter-row" style="margin:0"><div class="meter"><i style="width:{{r.progress_pct}}%"></i></div><span class="meter-pct">{{r.progress_pct}} %</span></div>
             </td>
             <td>
-              {% if r.avg_score is not none %}<span class="badge {{'badge-ok' if r.avg_score >= 70 else 'badge-warn'}}">{{r.avg_score}} %</span>{% else %}<small style="color:var(--mute)">—</small>{% endif %}
+              {% if r.avg_score is not none %}<span class="badge {{'badge-ok' if r.avg_score >= 70 else 'badge-warn'}}">{{r.avg_score|num}} %</span>{% else %}<small style="color:var(--mute)">—</small>{% endif %}
             </td>
             <td>
               <div class="actions-cell">
@@ -491,7 +493,7 @@ ADMIN_BILAN = HEAD + """<main class="page-main page-admin">
   </div>
 </main>""" + FOOT
 
-GMAIL = HEAD + """<main class="page-main page-narrow" style="max-width:740px">
+GMAIL = "{% set page_title = 'Messagerie' %}" + HEAD + """<main id="contenu" class="page-main page-narrow" style="max-width:740px">
   <a class="back-link" href="/admin">← Retour à l'administration</a>
   <div class="page-hero">
     <span class="badge {{'badge-ok' if address else 'badge-warn'}}">{{'Messagerie active' if address else 'Non configurée'}}</span>
@@ -545,7 +547,7 @@ GMAIL = HEAD + """<main class="page-main page-narrow" style="max-width:740px">
   </div>
 </main>""" + FOOT
 
-SYMPY_PAGE = HEAD + """<main class="page-main page-narrow" style="max-width:740px">
+SYMPY_PAGE = "{% set page_title = 'Calcul formel' %}" + HEAD + """<main id="contenu" class="page-main page-narrow" style="max-width:740px">
   <a class="back-link" href="/u/{{uid}}">← Retour à l'espace</a>
   <div class="page-hero">
     <span class="badge badge-av">Calcul formel</span>
@@ -588,7 +590,7 @@ SYMPY_PAGE = HEAD + """<main class="page-main page-narrow" style="max-width:740p
   {% endif %}
 </main>""" + FOOT
 
-ERROR_PAGE = HEAD + """<main class="page-main page-auth">
+ERROR_PAGE = "{% set page_title = title %}" + HEAD + """<main id="contenu" class="page-main page-auth">
   <div class="auth-card" style="text-align:center">
     <span class="badge badge-err">Erreur {{code}}</span>
     <h1 style="margin:14px 0 8px;font-size:24px;color:var(--hero-title)">{{title}}</h1>
@@ -626,6 +628,22 @@ def _aggregate_skills(done_attempts):
     return result
 
 
+def _next_step(uid, user, cards, open_attempts, is_admin):
+    if is_admin:
+        return {"href": "#modules", "label": "Voir les modules"}
+    playable = {c["mid"] for c in cards if c["can_quiz"]}
+    for oa in open_attempts:
+        if oa["module"] in playable:
+            return {"href": f"/u/{uid}/quiz/{oa['id']}", "label": "Reprendre le quiz"}
+    if user.get("cert"):
+        return {"href": "#certificat", "label": "Voir mon certificat"}
+    for card in cards:
+        if card["can_quiz"]:
+            label = "Continuer le cours" if user["attempts"] else "Commencer le cours"
+            return {"href": f"/u/{uid}/lesson/{card['mid']}", "label": label}
+    return {"href": "#modules", "label": "Voir les modules"}
+
+
 def view(uid, quiz=None, error=None, db=None):
     data = db if db is not None else (getattr(g, "db", None) or core.load())
     users = core.learners(data)
@@ -646,6 +664,7 @@ def view(uid, quiz=None, error=None, db=None):
     ]
     cards = build_module_cards(user=user, locked=locked, is_admin=is_admin)
     skills = _aggregate_skills(done)
+    next_step = _next_step(uid, user, cards, open_attempts, is_admin)
     cert_ctx = build_cert_context(user=user, uid=uid)
     progress = round(100 * sum(core.passed(user, m) for m in core.MODULES) / len(core.MODULES))
     return render_template_string(
@@ -657,6 +676,7 @@ def view(uid, quiz=None, error=None, db=None):
         done=done,
         open_attempts=open_attempts,
         skills=skills,
+        next_step=next_step,
         progress=progress,
         modules=core.MODULES,
         module_cards=cards,
@@ -682,6 +702,16 @@ def register_routes(app):
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
+
+    @app.errorhandler(400)
+    def handle_400(_err):
+        return render_template_string(
+            ERROR_PAGE,
+            code=400,
+            title="Session expirée",
+            desc="Votre session a expiré ou le formulaire n'est plus valide. Rechargez la page puis réessayez.",
+            active_nav="",
+        ), 400
 
     @app.errorhandler(403)
     def handle_403(_err):
@@ -718,6 +748,9 @@ def register_routes(app):
         if request.endpoint == "static":
             return
         session.setdefault("csrf", secrets.token_hex(16))
+        if request.endpoint is not None or session.get("uid"):
+            g.db = core.load()
+            g.me = g.db["users"].get(session.get("uid"))
         if request.method == "POST":
             sent_csrf = request.form.get("csrf", "").encode()
             expected_csrf = session["csrf"].encode()
@@ -725,8 +758,6 @@ def register_routes(app):
                 abort(400)
         if request.endpoint is None:
             return
-        g.db = core.load()
-        g.me = g.db["users"].get(session.get("uid"))
         if request.endpoint in ("signin", "register", "confirm_email", "forgot", "reset_password", "home"):
             return
         if not g.me:
@@ -755,7 +786,14 @@ def register_routes(app):
             if uid:
                 return open_session(uid)
             error = "E-mail ou mot de passe incorrect."
-        return render_template_string(AUTH, register=False, error=error, active_nav="")
+        return render_template_string(
+            AUTH,
+            register=False,
+            error=error,
+            message=session.pop("message", None),
+            form=request.form,
+            active_nav="",
+        )
 
     @app.route("/register", methods=["GET", "POST"])
     def register():
@@ -774,7 +812,7 @@ def register_routes(app):
                 error = str(e)
             except core.MAIL_ERRORS:
                 error = "Impossible d'envoyer le code. Réessayez plus tard."
-        return render_template_string(AUTH, register=True, error=error, active_nav="")
+        return render_template_string(AUTH, register=True, error=error, form=request.form, active_nav="")
 
     @app.route("/register/confirmer", methods=["GET", "POST"])
     def confirm_email():
@@ -798,7 +836,7 @@ def register_routes(app):
                 return redirect(url_for("reset_password"))
             except ValueError as e:
                 error = str(e)
-        return render_template_string(FORGOT, step=1, error=error, active_nav="")
+        return render_template_string(FORGOT, step=1, error=error, form=request.form, active_nav="")
 
     @app.route("/reset", methods=["GET", "POST"])
     def reset_password():
@@ -810,6 +848,7 @@ def register_routes(app):
             try:
                 verification.reset(key, request.form.get("code", ""), request.form.get("password", ""))
                 session.pop("reset", None)
+                session["message"] = "Mot de passe modifié. Vous pouvez vous connecter."
                 return redirect(url_for("signin"))
             except ValueError as e:
                 error = str(e)
@@ -875,6 +914,7 @@ def register_routes(app):
             modules=core.MODULES,
             passed=core.passed,
             error=error,
+            form=request.form,
             locked=db.get("locked", []),
             message=session.pop("message", None),
             outbox_count=outbox_count,
@@ -897,7 +937,7 @@ def register_routes(app):
             status_filter=status_filter,
             module_filter=module_filter,
             query=query,
-            active_nav="admin",
+            active_nav="bilan",
         )
 
     @app.get("/admin/bilan-global.csv")
@@ -940,7 +980,7 @@ def register_routes(app):
             smtp_src=core.smtp_source(),
             outbox=core.outbox_items(),
             message=message,
-            active_nav="admin",
+            active_nav="messagerie",
         )
 
     @app.post("/admin/module/<mid>/<action>")

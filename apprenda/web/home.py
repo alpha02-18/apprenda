@@ -8,6 +8,7 @@ from apprenda.web.design import (
     _module_icon_svg,
     build_cert_context,
     build_module_cards,
+    format_num,
 )
 
 INFO = {
@@ -18,6 +19,8 @@ INFO = {
 
 
 def register(app):
+    app.jinja_env.filters["num"] = format_num
+
     @app.context_processor
     def shared():
         has_light = Path(app.static_folder, "logo-light.png").exists()
