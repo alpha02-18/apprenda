@@ -107,7 +107,7 @@ ADMIN = "{% set page_title = 'Administration' %}" + HEAD + """<main id="contenu"
     </div>
     <div class="admin-hero-actions">
       <a class="btn btn-alt" href="/admin/bilan">Voir le bilan</a>
-      <a class="btn" href="/admin/gmail">Messagerie ({{'Activée' if gmail_connected else 'À configurer'}})</a>
+      <a class="btn" href="/messages/nouveau">Écrire un message</a>
     </div>
   </div>
 
@@ -331,6 +331,7 @@ ADMIN = "{% set page_title = 'Administration' %}" + HEAD + """<main id="contenu"
                 <div class="actions-cell">
                   <a class="btn btn-alt btn-sm" href="/u/{{k}}/bilan.csv" title="Télécharger le relevé tableur">Relevé</a>
                   <button type="button" class="btn btn-alt btn-sm" data-user-detail="/u/{{k}}/detail" title="Afficher les détails de l'apprenant">Détail</button>
+                  <a class="btn btn-alt btn-sm" href="/messages/nouveau?to={{k}}" title="Écrire à {{u.name}}">Message</a>
                   <form method="post" action="/admin/{{k}}/reset" data-confirm="Réinitialiser les tentatives de {{u.name}} ? Ses résultats seront effacés définitivement." data-confirm-danger>""" + CSRF + """<button type="submit" class="btn btn-alt btn-sm">Réinitialiser</button></form>
                   <form method="post" action="/admin/{{k}}/delete" data-confirm="Supprimer le compte de {{u.name}} ? Cette action est irréversible." data-confirm-danger>""" + CSRF + """
                     <button type="submit" class="btn btn-danger-outline btn-sm">Supprimer</button>
@@ -487,60 +488,6 @@ ADMIN_BILAN = "{% set page_title = 'Bilan' %}" + HEAD + """<main id="contenu" cl
           <tr id="bilan-empty-initial"><td colspan="{{modules|length + 5}}" style="color:var(--mute)">Aucun apprenant enregistré.</td></tr>
           {% endfor %}
           <tr id="bilan-empty-filter" hidden><td colspan="{{modules|length + 5}}" style="color:var(--mute);text-align:center;padding:24px">Aucun apprenant ne correspond aux filtres sélectionnés.</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-</main>""" + FOOT
-
-GMAIL = "{% set page_title = 'Messagerie' %}" + HEAD + """<main id="contenu" class="page-main page-narrow" style="max-width:740px">
-  <a class="back-link" href="/admin">← Retour à l'administration</a>
-  <div class="page-hero">
-    <span class="badge {{'badge-ok' if address else 'badge-warn'}}">{{'Messagerie active' if address else 'Non configurée'}}</span>
-    <h1>Messagerie et envoi des certificats</h1>
-    <p>{{'Adresse d’envoi active : ' ~ address if address else 'Connectez votre adresse d’envoi Google pour transmettre automatiquement les certificats aux apprenants.'}}</p>
-  </div>
-  {% if message %}<div class="alert {{'alert-ok' if ('connectée' in message and 'déconnectée' not in message) or 'envoyé' in message else 'alert-err' if 'impossible' in message or 'Échec' in message else ''}}" role="status"><span>{{message}}</span></div>{% endif %}
-  <div class="panel-card" style="margin-bottom:16px">
-    <h3>Configurer l'adresse d'envoi</h3>
-    <form method="post">""" + CSRF + """
-      <div class="field">
-        <label for="gmail-email">Adresse e-mail Google</label>
-        <input class="input" id="gmail-email" type="email" name="email" value="{{address or ''}}" required>
-      </div>
-      <div class="field">
-        <label for="gmail-pwd">Mot de passe d’application (16 caractères)</label>
-        <input class="input" id="gmail-pwd" type="password" name="password" autocomplete="off" required>
-      </div>
-      <button type="submit" class="btn" name="action" value="connect">Vérifier et connecter</button>
-    </form>
-  </div>
-  <div class="panel-card" style="margin-bottom:16px;font-size:13.5px;color:var(--ink-2)">
-    <p style="margin:0">Pour connecter votre messagerie Google, activez la validation en deux étapes puis générez un mot de passe d’application sur <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener" style="color:var(--brand-text);text-decoration:underline">myaccount.google.com/apppasswords</a>.</p>
-  </div>
-  {% if address %}
-  <form method="post" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:20px">""" + CSRF + """
-    <button type="submit" class="btn" name="action" value="pending">Envoyer les e-mails en attente</button>
-    <button type="submit" class="btn btn-alt" name="action" value="test">Envoyer un e-mail de test</button>
-    {% if smtp_src == 'admin' %}<button type="submit" class="btn btn-danger-outline" name="action" value="disconnect">Déconnecter</button>{% endif %}
-  </form>
-  {% endif %}
-
-  <div class="panel-card">
-    <h3>E-mails en attente d'envoi ({{outbox|length}})</h3>
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Destinataire</th><th>Objet</th><th>Statut</th></tr></thead>
-        <tbody>
-          {% for item in outbox %}
-          <tr>
-            <td>{{item.to}}</td>
-            <td>{{item.subject}}</td>
-            <td><span class="badge badge-warn">En attente</span></td>
-          </tr>
-          {% else %}
-          <tr><td colspan="3" style="color:var(--mute)">Aucun e-mail en attente d'envoi.</td></tr>
-          {% endfor %}
         </tbody>
       </table>
     </div>
@@ -732,6 +679,16 @@ def register_routes(app):
             desc="La ressource demandée n'existe pas ou a été déplacée.",
             active_nav="",
         ), 404
+
+    @app.errorhandler(413)
+    def handle_413(_err):
+        return render_template_string(
+            ERROR_PAGE,
+            code=413,
+            title="Fichiers trop volumineux",
+            desc="Les pièces jointes dépassent la taille autorisée. Revenez en arrière et retirez un fichier.",
+            active_nav="",
+        ), 413
 
     @app.errorhandler(500)
     def handle_500(_err):
@@ -943,7 +900,6 @@ def register_routes(app):
             locked=db.get("locked", []),
             message=session.pop("message", None),
             outbox_count=outbox_count,
-            gmail_connected=bool(core.gmail_address()),
             db_backend=database.backend_label(core.DB),
             active_nav="admin",
         )
@@ -974,38 +930,6 @@ def register_routes(app):
             core.global_report_csv(g.db, status_filter=status_filter, module_filter=module_filter, query=query),
             "text/csv",
             "bilan-global.csv",
-        )
-
-    @app.route("/admin/gmail", methods=["GET", "POST"])
-    def gmail():
-        message = None
-        if request.method == "POST":
-            action = request.form.get("action", "")
-            if action == "connect":
-                try:
-                    core.connect_gmail(request.form.get("email", ""), request.form.get("password", ""))
-                    message = "La messagerie est connectée."
-                except core.MAIL_ERRORS:
-                    message = "Connexion impossible. Vérifiez l'adresse e-mail et le mot de passe d'application."
-            elif action == "pending":
-                sent, failed = core.send_pending()
-                message = f"{sent} e-mails envoyés, {failed} échecs."
-            elif action == "test":
-                try:
-                    _ok, target = core.send_test_email()
-                    message = f"E-mail de test envoyé à {target}."
-                except core.MAIL_ERRORS:
-                    message = "Échec de l'envoi du message de test. Vérifiez vos identifiants de messagerie."
-            elif action == "disconnect":
-                core.disconnect_gmail()
-                message = "La messagerie a été déconnectée."
-        return render_template_string(
-            GMAIL,
-            address=core.gmail_address(),
-            smtp_src=core.smtp_source(),
-            outbox=core.outbox_items(),
-            message=message,
-            active_nav="messagerie",
         )
 
     @app.post("/admin/module/<mid>/<action>")

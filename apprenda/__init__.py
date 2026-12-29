@@ -1,7 +1,7 @@
 """ENSET Mohammedia — Plateforme de formation Python (Flask application factory)."""
 from flask import Flask
 from apprenda import config, database
-from apprenda.web import design, home, learning, routes
+from apprenda.web import design, home, learning, messages, routes
 
 
 def create_app():
@@ -21,4 +21,5 @@ def create_app():
     routes.register_routes(app)
     learning.register(app, design.HEAD, routes.get_user, design.FOOT)
     home.register(app)
+    messages.register(app)
     return app

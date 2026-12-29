@@ -10,6 +10,7 @@ from apprenda.web.design import (
     build_module_cards,
     format_num,
 )
+from apprenda.web.messages import unread_count
 
 INFO = {
     "py": ("Bases", MODULE_META["py"]["desc"]),
@@ -28,6 +29,7 @@ def register(app):
         has_legacy = Path(app.static_folder, "logo.png").exists()
         return {
             "info": INFO,
+            "unread_messages": unread_count(),
             "logo": has_light or has_legacy,
             "logo_light": "/static/logo-light.png" if has_light else ("/static/logo.png" if has_legacy else ""),
             "logo_dark": "/static/logo-dark.png" if has_dark else ("/static/logo-light.png" if has_light else ("/static/logo.png" if has_legacy else "")),

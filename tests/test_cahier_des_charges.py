@@ -143,7 +143,7 @@ def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
     assert csv_res.status_code == 200
     assert "Nour" in csv_res.get_data(as_text=True)
 
-    gmail_html = client.get("/admin/gmail").get_data(as_text=True)
+    gmail_html = client.get("/messages?vue=attente").get_data(as_text=True)
     assert "Votre certificat" in gmail_html
     assert "nour@example.com" in gmail_html
     assert "En attente" in gmail_html
@@ -156,7 +156,7 @@ def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
         "/u/u0": client.get("/u/u0").get_data(as_text=True),
         "/u/u0/sympy": client.get("/u/u0/sympy").get_data(as_text=True),
         "/admin": adm_html,
-        "/admin/gmail": gmail_html,
+        "/messages": gmail_html,
     }
     for path, html in pages.items():
         for word in forbidden:

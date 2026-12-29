@@ -112,6 +112,148 @@
     confirmAction = action;
   }
 
+  function initUploads() {
+    document.querySelectorAll("[data-upload]").forEach(function (box) {
+      const form = box.closest("form");
+      const input = box.querySelector('input[type="file"]');
+      const list = box.querySelector(".upload-list");
+      const errorEl = box.querySelector(".upload-error");
+      const maxFiles = Number(box.dataset.maxFiles);
+      const maxSize = Number(box.dataset.maxSize);
+      const maxTotal = Number(box.dataset.maxTotal);
+      const allowed = input.accept.split(",");
+      let files = [];
+      let urls = [];
+
+      function sizeLabel(size) {
+        return size < 1048576 ? Math.max(1, Math.round(size / 1024)) + " Ko" : num(size / 1048576) + " Mo";
+      }
+
+      function sync() {
+        const data = new DataTransfer();
+        files.forEach(function (f) { data.items.add(f); });
+        input.files = data.files;
+        urls.forEach(function (u) { URL.revokeObjectURL(u); });
+        urls = [];
+        list.textContent = "";
+        files.forEach(function (f, index) {
+          const item = document.createElement("li");
+          item.className = "upload-item";
+          if (f.type.indexOf("image/") === 0) {
+            const img = document.createElement("img");
+            const url = URL.createObjectURL(f);
+            urls.push(url);
+            img.src = url;
+            img.alt = "";
+            item.appendChild(img);
+          } else {
+            const ext = document.createElement("span");
+            ext.className = "file-ext";
+            ext.textContent = f.name.split(".").pop();
+            item.appendChild(ext);
+          }
+          const text = document.createElement("span");
+          const name = document.createElement("strong");
+          const size = document.createElement("small");
+          name.textContent = f.name;
+          size.textContent = sizeLabel(f.size);
+          text.append(name, size);
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "icon-btn";
+          remove.setAttribute("aria-label", "Retirer " + f.name);
+          remove.textContent = "✕";
+          remove.addEventListener("click", function () {
+            files.splice(index, 1);
+            showError("");
+            sync();
+            input.focus();
+          });
+          item.append(text, remove);
+          list.appendChild(item);
+        });
+      }
+
+      function showError(text) {
+        errorEl.textContent = text;
+        errorEl.hidden = !text;
+      }
+
+      function add(incoming) {
+        let error = "";
+        Array.from(incoming).forEach(function (f) {
+          const ext = "." + f.name.split(".").pop().toLowerCase();
+          const total = files.reduce(function (sum, x) { return sum + x.size; }, 0);
+          const known = files.some(function (x) { return x.name === f.name && x.size === f.size && x.lastModified === f.lastModified; });
+          if (known) return;
+          if (allowed.indexOf(ext) === -1) error = "Type de fichier non accepté : " + f.name;
+          else if (!f.size) error = "Le fichier " + f.name + " est vide.";
+          else if (f.size > maxSize) error = f.name + " dépasse " + sizeLabel(maxSize) + ".";
+          else if (files.length >= maxFiles) error = "Vous pouvez joindre " + maxFiles + " fichiers au maximum.";
+          else if (total + f.size > maxTotal) error = "Les pièces jointes dépassent " + sizeLabel(maxTotal) + " au total.";
+          else files.push(f);
+        });
+        showError(error);
+        sync();
+      }
+
+      input.addEventListener("change", function () { add(input.files); });
+      form.addEventListener("paste", function (ev) {
+        if (ev.clipboardData && ev.clipboardData.files.length) {
+          ev.preventDefault();
+          add(ev.clipboardData.files);
+        }
+      });
+      form.addEventListener("dragover", function (ev) {
+        if (Array.from(ev.dataTransfer.types).indexOf("Files") !== -1) ev.preventDefault();
+      });
+      form.addEventListener("drop", function (ev) {
+        if (ev.dataTransfer.files.length) {
+          ev.preventDefault();
+          add(ev.dataTransfer.files);
+        }
+      });
+    });
+  }
+
+  function initCompose() {
+    const form = document.getElementById("compose-form");
+    if (!form || !form.elements.mode) return;
+    const search = document.getElementById("people-search");
+    const counter = document.getElementById("people-count");
+    const people = Array.from(form.querySelectorAll("[data-person]"));
+
+    function update() {
+      const mode = form.elements.mode.value;
+      form.querySelectorAll("[data-mode]").forEach(function (box) { box.hidden = box.dataset.mode !== mode; });
+      form.elements.group.required = mode === "group";
+      const checked = form.querySelectorAll('input[name="to"]:checked').length;
+      counter.textContent = checked === 0 ? "Aucune personne choisie" : checked + (checked === 1 ? " personne choisie" : " personnes choisies");
+      let count = checked;
+      if (mode === "all") count = people.length;
+      if (mode === "group") count = Number(form.elements.group.selectedOptions[0].dataset.count || 0);
+      const boxes = form.querySelectorAll('input[name="to"]');
+      if (boxes[0]) boxes[0].setCustomValidity(mode === "people" && !checked ? "Choisissez au moins un destinataire." : "");
+      if (count > 1) form.setAttribute("data-confirm", "Envoyer ce message à " + count + " apprenants ?");
+      else form.removeAttribute("data-confirm");
+    }
+
+    search.addEventListener("input", function () {
+      const needle = normalize(search.value);
+      people.forEach(function (row) { row.hidden = normalize(row.dataset.person).indexOf(needle) === -1; });
+    });
+    search.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") ev.preventDefault();
+    });
+    form.addEventListener("invalid", function (ev) {
+      if (ev.target.name !== "to") return;
+      search.value = "";
+      people.forEach(function (row) { row.hidden = false; });
+    }, true);
+    form.addEventListener("change", update);
+    update();
+  }
+
   function initForms() {
     const okBtn = document.getElementById("confirm-ok");
     if (okBtn) {
@@ -1070,6 +1212,8 @@
   document.addEventListener("DOMContentLoaded", function () {
     syncThemeSwitch();
     initForms();
+    initUploads();
+    initCompose();
     restoreSearch();
     initCertificatePreview();
     initCodeWindowAnimation();

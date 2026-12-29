@@ -166,7 +166,7 @@ def test_routes_headers_html_and_quiz_edges(isolate_runtime):
 
     _login(client, "admin@test.com")
     assert client.get("/admin").status_code == 200
-    assert client.get("/admin/gmail").status_code == 200
+    assert client.get("/messages").status_code == 200
     token_admin = _csrf(client)
     create_res = client.post(
         "/admin",
