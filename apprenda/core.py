@@ -1,4 +1,4 @@
-import csv, io, json, os, random, secrets, smtplib, ssl, unicodedata, uuid
+import csv, io, json, math, os, random, secrets, smtplib, ssl, threading, time, unicodedata, uuid
 from datetime import datetime
 from email import message_from_bytes, policy
 from email.message import EmailMessage
@@ -130,6 +130,82 @@ def login(email, password):
     return None
 
 
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_EMAIL_MAX_ATTEMPTS = 10
+LOGIN_IP_MAX_ATTEMPTS = 20
+LOGIN_WINDOW = 900  # 15 minutes
+
+_LOGIN_LOCK = threading.RLock()
+_LOGIN_FAILURES = {"pair": {}, "email": {}, "ip": {}}
+
+
+def _prune_bucket(bucket, key, now):
+    events = [ts for ts in bucket.get(key, ()) if now - ts < LOGIN_WINDOW]
+    if events:
+        bucket[key] = events
+    else:
+        bucket.pop(key, None)
+    return events
+
+
+def _login_buckets(email, ip):
+    clean_email = (email or "").strip().lower()
+    clean_ip = (ip or "").strip()
+    buckets = [("pair", (clean_ip, clean_email), LOGIN_MAX_ATTEMPTS)]
+    if clean_email:
+        buckets.append(("email", clean_email, LOGIN_EMAIL_MAX_ATTEMPTS))
+    if clean_ip:
+        buckets.append(("ip", clean_ip, LOGIN_IP_MAX_ATTEMPTS))
+    return buckets
+
+
+def login_retry_after(email, ip=""):
+    """Return remaining lockout seconds if login attempts exceed limits, else 0."""
+    now = time.time()
+    wait = 0
+    with _LOGIN_LOCK:
+        for name, key, limit in _login_buckets(email, ip):
+            events = _prune_bucket(_LOGIN_FAILURES[name], key, now)
+            if len(events) >= limit:
+                oldest = events[0]
+                remaining = max(1, math.ceil(LOGIN_WINDOW - (now - oldest)))
+                if remaining > wait:
+                    wait = remaining
+    return wait
+
+
+def record_login_failure(email, ip=""):
+    """Record a failed login attempt and return remaining attempts before lockout."""
+    now = time.time()
+    with _LOGIN_LOCK:
+        remaining = None
+        for name, key, limit in _login_buckets(email, ip):
+            bucket = _LOGIN_FAILURES[name]
+            events = _prune_bucket(bucket, key, now)
+            events.append(now)
+            bucket[key] = events
+            left = max(0, limit - len(events))
+            remaining = left if remaining is None else min(remaining, left)
+        return 0 if remaining is None else remaining
+
+
+def clear_login_failures(email, ip=""):
+    """Clear pair and email failure history after a successful login (keep IP quota intact)."""
+    clean_email = (email or "").strip().lower()
+    clean_ip = (ip or "").strip()
+    with _LOGIN_LOCK:
+        _LOGIN_FAILURES["pair"].pop((clean_ip, clean_email), None)
+        if clean_email:
+            _LOGIN_FAILURES["email"].pop(clean_email, None)
+
+
+def reset_login_limits():
+    """Clear all in-memory login failure counters (used by tests)."""
+    with _LOGIN_LOCK:
+        for bucket in _LOGIN_FAILURES.values():
+            bucket.clear()
+
+
 def learners(db):
     return {k: u for k, u in db["users"].items() if u.get("role", "user") == "user"}
 
@@ -163,24 +239,17 @@ def delete_user(uid):
 
 
 def ensure_accounts():
-    """Crée l'administrateur et complète les comptes de l'ancienne version."""
+    """Crée l'administrateur initial si aucun compte administrateur n'existe."""
     db = load()
     changed = False
     for u in db["users"].values():
         if "role" not in u:
             u["role"] = "user"
             changed = True
-        email = u.get("email", "")
-        if email.endswith("@example.com") and "è" in email:
-            u["email"] = email.replace("è", "e")
-            changed = True
-        if not u.get("password"):
-            u["password"] = hashed("demo1234")  # comptes fictifs uniquement
-            changed = True
     if changed:
         save(db)
     if not any(u.get("role") == "admin" for u in db["users"].values()):
-        admin_email = "admin@example.com"
+        admin_email = (os.getenv("ADMIN_EMAIL") or "admin@example.com").strip().lower()
         if any(u.get("email") == admin_email for u in db["users"].values()):
             print(f"Avertissement : {admin_email} est déjà utilisé par un compte non administrateur.")
             return
@@ -1044,126 +1113,7 @@ def global_report_csv(db, status_filter="all", module_filter="all", query=""):
     return out.getvalue().encode("utf-8-sig")
 
 
-def _make_demo_attempt(uid, mid, try_num, outcome):
-    """Build a deterministic attempt dict matching core.start()/core.answer() rules."""
-    seed = f"{uid}-{mid}-{try_num}"
-    ids = [q for q in BANK if q.rstrip("0123456789") == mid]
-    qids = random.Random(seed).sample(ids, N)
-    answers = {}
-    if outcome == "partial":
-        for q in qids[:2]:
-            answers[q] = BANK[q]["good"]
-        return {
-            "id": uuid.uuid5(uuid.NAMESPACE_DNS, f"apprenda-{seed}").hex[:8],
-            "module": mid,
-            "seed": seed,
-            "qids": qids,
-            "answers": answers,
-            "done": False,
-            "passed": False,
-            "score": None,
-            "skills": {},
-            "date": "",
-        }
-    for idx, q in enumerate(qids):
-        if outcome == "pass":
-            answers[q] = BANK[q]["good"]
-        elif outcome == "fail":
-            answers[q] = BANK[q]["options"][1] if idx != 0 else BANK[q]["good"]
-        else:  # fail_all
-            answers[q] = BANK[q]["options"][1]
-    total = got = 0
-    skills = {}
-    for q in qids:
-        item = BANK[q]
-        w = item["weight"]
-        ok = answers.get(q) == item["good"]
-        total += w
-        got += w * ok
-        s = skills.setdefault(item["skill"], [0, 0])
-        s[0] += w * ok
-        s[1] += w
-    score = Rational(100 * got, total)
-    return {
-        "id": uuid.uuid5(uuid.NAMESPACE_DNS, f"apprenda-{seed}").hex[:8],
-        "module": mid,
-        "seed": seed,
-        "qids": qids,
-        "answers": answers,
-        "done": True,
-        "score": round(float(score), 1),
-        "passed": bool(score >= PASS),
-        "skills": skills,
-        "date": f"{datetime.now():%d/%m/%Y %H:%M}",
-    }
-
-
-DEMO_PROFILES = [
-    # (name, [(module, outcome), ...])
-    ("Amine", [("py", "pass"), ("data", "partial")]),                        # saved session to resume + locked cf
-    ("Salma", [("py", "fail")]),                                              # 1 failed try
-    ("Youssef", [("py", "fail_all"), ("py", "fail"), ("py", "fail_all")]),    # exhausted 3 tries, no cert
-    ("Lina", [("py", "pass"), ("data", "pass"), ("cf", "fail")]),             # 2 passed + 1 failed cf
-    ("Omar", [("py", "fail"), ("py", "pass")]),                               # retry progression
-    ("Inès", [("py", "pass"), ("data", "fail")]),                             # 1 passed + 1 failed data
-    ("Karim", [("py", "pass"), ("data", "pass")]),                            # ready for cf
-    ("Nour", [("py", "pass"), ("data", "pass"), ("cf", "pass")]),             # certified
-    ("Mehdi", [("py", "pass"), ("data", "fail")]),                            # 1 passed + 1 failed data
-    ("Sara", [("py", "pass"), ("data", "pass"), ("cf", "pass")]),             # certified
-]
-
-
-def _build_demo_users(pwd_hash=None):
-    today = datetime.now().strftime("%d/%m/%Y")
-    users = {}
-    certs = {}
-    for i, (name, plan) in enumerate(DEMO_PROFILES):
-        uid = f"u{i}"
-        tries_seen = {}
-        atts = []
-        for mid, outcome in plan:
-            tries_seen[mid] = n = tries_seen.get(mid, 0) + 1
-            atts.append(_make_demo_attempt(uid, mid, n, outcome))
-        rec = {
-            "name": name,
-            "email": f"{name.lower().replace('è', 'e')}@example.com",
-            "role": "user",
-            "attempts": atts,
-            "password": pwd_hash,
-        }
-        if all(any(a["module"] == m and a["passed"] for a in atts) for m in MODULES):
-            cert_id = f"CERT-{uuid.uuid5(uuid.NAMESPACE_DNS, f'apprenda-final-{uid}').hex.upper()}"
-            rec["cert"] = cert_id
-            rec["cert_date"] = today
-            certs[cert_id] = uid
-        users[uid] = rec
-    return users, certs
-
-
-def seed_demo():
-    if load()["users"]:
-        return
-    users, certs = _build_demo_users(pwd_hash=None)
-    save({"users": users, "certs": certs, "locked": []})
-
-
-def reseed_demo_learners():
-    """Refresh only u0..u9 demo learners while preserving admin and any other users."""
-    db = load()
-    demo_pwd = hashed("demo1234")
-    demo_users, demo_certs = _build_demo_users(pwd_hash=demo_pwd)
-    for uid in list(demo_users.keys()):
-        old = db["users"].pop(uid, None)
-        if old and old.get("cert"):
-            db.setdefault("certs", {}).pop(old["cert"], None)
-    db["users"].update(demo_users)
-    db.setdefault("certs", {}).update(demo_certs)
-    save(db)
-    return len(demo_users)
-
-
 def init_app_data():
-    """Initialize schema (when PostgreSQL is configured), seed demo data, and ensure admin."""
+    """Initialize schema (when PostgreSQL is configured) and ensure an admin account exists."""
     database.init_schema(DB)
-    seed_demo()
     ensure_accounts()

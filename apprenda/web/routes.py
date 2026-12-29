@@ -782,10 +782,35 @@ def register_routes(app):
         if request.method == "POST":
             email = request.form.get("email", "")
             password = request.form.get("password", "")
+            ip = request.remote_addr or ""
+
+            def _locked_response(wait_seconds):
+                mins = max(1, (wait_seconds + 59) // 60)
+                msg = f"Trop de tentatives de connexion. Réessayez dans {mins} minute{'s' if mins > 1 else ''}."
+                body = render_template_string(
+                    AUTH,
+                    register=False,
+                    error=msg,
+                    message=None,
+                    form=request.form,
+                    active_nav="",
+                )
+                resp = Response(body, status=429)
+                resp.headers["Retry-After"] = str(wait_seconds)
+                return resp
+
+            wait = core.login_retry_after(email, ip)
+            if wait > 0:
+                return _locked_response(wait)
             uid = core.login(email, password)
             if uid:
+                core.clear_login_failures(email, ip)
                 return open_session(uid)
-            error = "E-mail ou mot de passe incorrect."
+            remaining = core.record_login_failure(email, ip)
+            if remaining == 0:
+                wait = core.login_retry_after(email, ip) or core.LOGIN_WINDOW
+                return _locked_response(wait)
+            error = f"E-mail ou mot de passe incorrect. Il vous reste {remaining} tentative{'s' if remaining > 1 else ''}."
         return render_template_string(
             AUTH,
             register=False,
