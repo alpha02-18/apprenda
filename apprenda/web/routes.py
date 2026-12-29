@@ -1,7 +1,7 @@
 """Web routes, access control (CSRF/RBAC), error handlers, and page views."""
 import secrets
 import uuid
-from flask import Response, abort, g, redirect, render_template_string, request, session, url_for
+from flask import Response, abort, g, jsonify, redirect, render_template_string, request, session, url_for
 from apprenda import core, database, symbolic, verification
 from apprenda.web.design import (
     BRAND_LOGO_SVG,
@@ -105,7 +105,7 @@ ADMIN = HEAD + """<main class="page-main page-admin">
       <p>Voici un aperçu rapide de l'activité sur votre plateforme.</p>
     </div>
     <div class="admin-hero-actions">
-      <a class="btn btn-alt" href="/admin/bilan-global.csv">Exporter le bilan global</a>
+      <a class="btn btn-alt" href="/admin/bilan">Voir le bilan</a>
       <a class="btn" href="/admin/gmail">Messagerie ({{'Activée' if gmail_connected else 'À configurer'}})</a>
     </div>
   </div>
@@ -327,7 +327,7 @@ ADMIN = HEAD + """<main class="page-main page-admin">
               <td>
                 <div class="actions-cell">
                   <a class="btn btn-alt btn-sm" href="/u/{{k}}/bilan.csv" title="Télécharger le relevé tableur">Relevé</a>
-                  <a class="btn btn-alt btn-sm" href="/u/{{k}}/bilan.json" title="Télécharger le bilan détaillé">Détail</a>
+                  <button type="button" class="btn btn-alt btn-sm" data-user-detail="/u/{{k}}/detail" title="Afficher les détails de l'apprenant">Détail</button>
                   <form method="post" action="/admin/{{k}}/reset">""" + CSRF + """<button type="submit" class="btn btn-alt btn-sm">Réinitialiser</button></form>
                   <form method="post" action="/admin/{{k}}/delete" style="display:inline-flex;align-items:center;gap:6px">""" + CSRF + """
                     <label class="confirm-check"><input type="checkbox" required> Confirmer</label>
@@ -378,6 +378,117 @@ ADMIN = HEAD + """<main class="page-main page-admin">
     </div>
   </section>
   {% endif %}
+</main>""" + FOOT
+
+ADMIN_BILAN = HEAD + """<main class="page-main page-admin">
+  <a class="back-link" href="/admin">← Retour à l'espace administrateur</a>
+  <div class="admin-hero-bar">
+    <div class="admin-hero-copy">
+      <span class="admin-eyebrow">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+          <line x1="16" y1="13" x2="8" y2="13"></line>
+          <line x1="16" y1="17" x2="8" y2="17"></line>
+        </svg>
+        Bilan global
+      </span>
+      <h1>Bilan de la cohorte</h1>
+      <p>Consultez les résultats détaillés de tous les apprenants, filtrez par statut de validation et exportez au format CSV.</p>
+    </div>
+    <div class="admin-hero-actions">
+      <a class="btn btn-alt" id="bilan-export-all" href="/admin/bilan-global.csv">Exporter tout (CSV)</a>
+      <a class="btn" id="bilan-export-filtered" href="/admin/bilan-global.csv">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span id="bilan-export-label">Exporter la sélection (CSV)</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="panel-card bilan-toolbar-card">
+    <div class="bilan-filter-pills" role="tablist" aria-label="Filtrer par statut">
+      <button type="button" class="bilan-pill {{'active' if status_filter == 'all'}}" data-bilan-status="all">Tous <span class="bilan-pill-count">{{counts.all}}</span></button>
+      <button type="button" class="bilan-pill {{'active' if status_filter == 'validated'}}" data-bilan-status="validated">Validés <span class="bilan-pill-count">{{counts.validated}}</span></button>
+      <button type="button" class="bilan-pill {{'active' if status_filter == 'in_progress'}}" data-bilan-status="in_progress">En cours <span class="bilan-pill-count">{{counts.in_progress}}</span></button>
+      <button type="button" class="bilan-pill {{'active' if status_filter == 'failed'}}" data-bilan-status="failed">Non validés <span class="bilan-pill-count">{{counts.failed}}</span></button>
+      <button type="button" class="bilan-pill {{'active' if status_filter == 'not_started'}}" data-bilan-status="not_started">Non commencés <span class="bilan-pill-count">{{counts.not_started}}</span></button>
+    </div>
+    <div class="bilan-controls">
+      <select class="input bilan-select" id="bilan-module-filter" aria-label="Filtrer par module">
+        <option value="all">Tous les modules</option>
+        {% for mid, mod in modules.items() %}
+        <optgroup label="{{mod.title}}">
+          <option value="{{mid}}:passed" {{'selected' if module_filter == mid ~ ':passed'}}>{{mod.title}} — Validé</option>
+          <option value="{{mid}}:not_passed" {{'selected' if module_filter == mid ~ ':not_passed'}}>{{mod.title}} — Non validé / Incomplet</option>
+          <option value="{{mid}}:failed" {{'selected' if module_filter == mid ~ ':failed'}}>{{mod.title}} — Échoué</option>
+          <option value="{{mid}}:none" {{'selected' if module_filter == mid ~ ':none'}}>{{mod.title}} — Non commencé</option>
+        </optgroup>
+        {% endfor %}
+      </select>
+      <input type="search" class="input bilan-search" id="bilan-search-input" value="{{query}}" placeholder="Rechercher un apprenant (nom ou e-mail)..." aria-label="Rechercher un apprenant">
+      <span class="bilan-showing" id="bilan-showing-count">{{rows|length}} / {{counts.all}} affichés</span>
+    </div>
+  </div>
+
+  <div class="panel-card">
+    <div class="table-wrap">
+      <table class="data-table" id="bilan-table">
+        <thead>
+          <tr>
+            <th>Apprenant</th>
+            <th>Statut</th>
+            {% for mid, mod in modules.items() %}
+            <th>{{mod.title}}</th>
+            {% endfor %}
+            <th>Progression</th>
+            <th>Moyenne</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+          <tr data-bilan-row
+              data-status="{{r.status_key}}"
+              data-search="{{(r.name ~ ' ' ~ r.email)|lower}}"
+              {% for mid in modules %}data-mod-{{mid}}="{{r.mod_states[mid].key}}" {% endfor %}>
+            <td>
+              <a href="/u/{{r.uid}}" style="color:var(--brand-text);font-weight:600">{{r.name}}</a><br>
+              <small style="color:var(--mute)">{{r.email}}</small>
+            </td>
+            <td>
+              <span class="badge {{'badge-ok' if r.status_key == 'validated' else 'badge-bases' if r.status_key == 'in_progress' else 'badge-err' if r.status_key == 'failed' else 'badge-neutral'}}">{{r.status_label}}</span>
+            </td>
+            {% for mid in modules %}
+            {% set ms = r.mod_states[mid] %}
+            <td>
+              <span class="badge badge-{{ms.badge}}">{{ms.label}}</span>
+            </td>
+            {% endfor %}
+            <td style="min-width:120px">
+              <div class="meter-row" style="margin:0"><div class="meter"><i style="width:{{r.progress_pct}}%"></i></div><span class="meter-pct">{{r.progress_pct}}%</span></div>
+            </td>
+            <td>
+              {% if r.avg_score is not none %}<span class="badge {{'badge-ok' if r.avg_score >= 70 else 'badge-warn'}}">{{r.avg_score}} %</span>{% else %}<small style="color:var(--mute)">—</small>{% endif %}
+            </td>
+            <td>
+              <div class="actions-cell">
+                <button type="button" class="btn btn-alt btn-sm" data-user-detail="/u/{{r.uid}}/detail">Détail</button>
+                <a class="btn btn-alt btn-sm" href="/u/{{r.uid}}/bilan.csv" title="Exporter le relevé individuel CSV">CSV</a>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr id="bilan-empty-initial"><td colspan="{{modules|length + 5}}" style="color:var(--mute)">Aucun apprenant enregistré.</td></tr>
+          {% endfor %}
+          <tr id="bilan-empty-filter" hidden><td colspan="{{modules|length + 5}}" style="color:var(--mute);text-align:center;padding:24px">Aucun apprenant ne correspond aux filtres sélectionnés.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 </main>""" + FOOT
 
 GMAIL = HEAD + """<main class="page-main page-narrow" style="max-width:740px">
@@ -772,9 +883,33 @@ def register_routes(app):
             active_nav="admin",
         )
 
+    @app.get("/admin/bilan")
+    def admin_bilan():
+        status_filter = request.args.get("status", "all")
+        module_filter = request.args.get("module", "all")
+        query = request.args.get("q", "")
+        rows, counts = core.bilan_rows(g.db)
+        return render_template_string(
+            ADMIN_BILAN,
+            rows=rows,
+            counts=counts,
+            modules=core.MODULES,
+            status_filter=status_filter,
+            module_filter=module_filter,
+            query=query,
+            active_nav="admin",
+        )
+
     @app.get("/admin/bilan-global.csv")
     def global_report():
-        return download(core.global_report_csv(g.db), "text/csv", "bilan-global.csv")
+        status_filter = request.args.get("status", "all")
+        module_filter = request.args.get("module", "all")
+        query = request.args.get("q", "")
+        return download(
+            core.global_report_csv(g.db, status_filter=status_filter, module_filter=module_filter, query=query),
+            "text/csv",
+            "bilan-global.csv",
+        )
 
     @app.route("/admin/gmail", methods=["GET", "POST"])
     def gmail():
@@ -894,6 +1029,13 @@ def register_routes(app):
     @app.get("/u/<uid>/bilan.json")
     def report_json_route(uid):
         return download(core.report_json(get_user(uid)), "application/json", f"bilan-{uid}.json")
+
+    @app.get("/u/<uid>/detail")
+    def user_detail_api(uid):
+        user = get_user(uid)
+        data = core.learner_detail(uid, user, locked=g.db.get("locked", []))
+        data["viewer_is_admin"] = bool(g.me and g.me.get("role") == "admin")
+        return jsonify(data)
 
     @app.get("/u/<uid>/certificat.pdf")
     def certificate(uid):
