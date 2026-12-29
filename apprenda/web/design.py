@@ -454,6 +454,26 @@ FOOT = """<footer class="site-footer" id="apropos">
   </div>
 </div>
 
+<div class="modal-backdrop" id="modal-user-detail" data-modal hidden role="dialog" aria-modal="true" aria-labelledby="title-user-detail">
+  <div class="modal-dialog modal-dialog-lg">
+    <div class="modal-head">
+      <div>
+        <h3 id="title-user-detail">Détails de l'apprenant</h3>
+        <div id="user-detail-sub" class="modal-sub"></div>
+      </div>
+      <button type="button" class="icon-btn" data-modal-close aria-label="Fermer">✕</button>
+    </div>
+    <div class="modal-body" id="user-detail-body">
+      <p style="margin:0;color:var(--mute)">Chargement des informations...</p>
+    </div>
+    <div class="modal-foot" id="user-detail-foot">
+      <a class="btn btn-alt btn-sm" id="user-detail-space" href="#" hidden>Voir l'espace</a>
+      <a class="btn btn-alt btn-sm" id="user-detail-csv" href="#" hidden>Exporter CSV</a>
+      <button type="button" class="btn btn-sm" data-modal-close>Fermer</button>
+    </div>
+  </div>
+</div>
+
 <script src="/static/app.js"></script>
 </body>
 </html>
@@ -695,8 +715,8 @@ PAGE = HEAD + """<main class="page-main">
           {% for mc in cert_module_links %}
           <a class="btn btn-alt btn-sm" href="{{mc.href}}">Attestation : {{mc.title}}</a>
           {% endfor %}
-          <a class="btn btn-alt btn-sm" href="/u/{{uid}}/bilan.csv">Relevé de notes</a>
-          <a class="btn btn-alt btn-sm" href="/u/{{uid}}/bilan.json">Bilan détaillé</a>
+          <a class="btn btn-alt btn-sm" href="/u/{{uid}}/bilan.csv">Relevé de notes (CSV)</a>
+          <button type="button" class="btn btn-alt btn-sm" data-user-detail="/u/{{uid}}/detail">Bilan détaillé</button>
         </div>
         {% endif %}
       </div>

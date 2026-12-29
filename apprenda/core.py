@@ -825,27 +825,216 @@ def report_json(user):
     return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 
 
-def global_report_csv(db):
-    """Export cohort-wide learner summary CSV for administrators."""
+def learner_status(user):
+    """Classify a learner's overall status: validated, in_progress, failed, or not_started."""
+    atts = user.get("attempts") or []
+    passed_count = sum(passed(user, m) for m in MODULES)
+    if MODULES and (passed_count == len(MODULES) or "cert" in user):
+        return "validated", "Validé"
+    if not atts:
+        return "not_started", "Non commencé"
+    has_open = any(not a.get("done") for a in atts)
+    if passed_count > 0 or has_open:
+        return "in_progress", "En cours"
+    return "failed", "Non validé"
+
+
+def learner_detail(uid, user, locked=None):
+    """Structured learner details payload for the in-page detail modal."""
+    atts = user.get("attempts") or []
+    done_atts = [a for a in atts if a.get("done") and a.get("score") is not None]
+    passed_count = sum(passed(user, m) for m in MODULES)
+    status_key, status_label = learner_status(user)
+
+    modules_out = []
+    for mid, mod in MODULES.items():
+        m_atts = attempts(user, mid)
+        m_done = [a for a in m_atts if a.get("done") and a.get("score") is not None]
+        best = round(max(a["score"] for a in m_done), 1) if m_done else None
+        is_passed = passed(user, mid)
+        has_open = any(not a.get("done") for a in m_atts)
+        if is_passed:
+            m_state, m_badge = "Validé", "ok"
+        elif has_open:
+            m_state, m_badge = "En cours", "bases"
+        elif m_done:
+            m_state, m_badge = "Non validé", "err"
+        else:
+            raw_st = status(user, mid, locked=locked)
+            m_state = "Verrouillé" if raw_st in ("verrouillé", "fermé") else "Non commencé"
+            m_badge = "neutral"
+        cert_id = (user.get("module_certs") or {}).get(mid)
+        modules_out.append({
+            "mid": mid,
+            "title": mod["title"],
+            "passed": is_passed,
+            "state": m_state,
+            "badge": m_badge,
+            "attempts": len(m_atts),
+            "best_score": best,
+            "cert_id": cert_id,
+            "cert_href": f"/u/{uid}/certificat/{mid}.pdf" if cert_id else None,
+        })
+
+    skill_totals = {}
+    attempts_out = []
+    for a in atts:
+        got, total = attempt_points(a)
+        if a.get("done"):
+            for k, v in (a.get("skills") or {}).items():
+                if v and len(v) >= 2:
+                    acc = skill_totals.setdefault(k, [0, 0])
+                    acc[0] += v[0]
+                    acc[1] += v[1]
+        attempts_out.append({
+            "id": a["id"],
+            "module": a["module"],
+            "module_title": MODULES.get(a["module"], {}).get("title", a["module"]),
+            "date": a.get("date") or "—",
+            "done": bool(a.get("done")),
+            "passed": bool(a.get("passed")),
+            "score": a.get("score"),
+            "points": f"{got}/{total}" if a.get("done") and total else "—",
+            "review_href": f"/u/{uid}/review/{a['id']}" if a.get("done") else None,
+        })
+    attempts_out.reverse()
+
+    skills_out = []
+    for name, (got, total) in skill_totals.items():
+        if total <= 0:
+            continue
+        skills_out.append({
+            "name": name,
+            "got": got,
+            "total": total,
+            "pct": round(100 * got / total),
+            "label": feedback(got, total),
+        })
+    skills_out.sort(key=lambda s: (s["pct"], s["name"]))
+
+    final_cert = None
+    if user.get("cert"):
+        final_cert = {
+            "id": user["cert"],
+            "date": user.get("cert_date") or "",
+            "href": f"/u/{uid}/certificat.pdf",
+        }
+
+    return {
+        "uid": uid,
+        "name": user["name"],
+        "email": user["email"],
+        "status_key": status_key,
+        "status_label": status_label,
+        "progress_pct": round(100 * passed_count / len(MODULES)) if MODULES else 0,
+        "avg_score": round(sum(a["score"] for a in done_atts) / len(done_atts), 1) if done_atts else None,
+        "total_attempts": len(atts),
+        "completed_attempts": len(done_atts),
+        "passed_count": passed_count,
+        "total_modules": len(MODULES),
+        "final_cert": final_cert,
+        "module_certs_count": len(user.get("module_certs") or {}),
+        "modules": modules_out,
+        "skills": skills_out,
+        "attempts": attempts_out,
+        "space_href": f"/u/{uid}",
+        "csv_href": f"/u/{uid}/bilan.csv",
+    }
+
+
+def bilan_rows(db, status_filter="all", module_filter="all", query=""):
+    """Build filterable global bilan rows for the admin View Bilan page and CSV export."""
+    stats = analytics(db)["learner_stats"]
+    locked = db.get("locked", [])
+    q = (query or "").strip().lower()
+    rows = []
+    counts = {"all": 0, "validated": 0, "in_progress": 0, "failed": 0, "not_started": 0}
+
+    for uid, u in learners(db).items():
+        st = stats[uid]
+        s_key, s_label = learner_status(u)
+        counts["all"] += 1
+        counts[s_key] += 1
+
+        mod_states = {}
+        for mid in MODULES:
+            m_atts = attempts(u, mid)
+            m_done = [a for a in m_atts if a.get("done") and a.get("score") is not None]
+            best = round(max(a["score"] for a in m_done), 1) if m_done else None
+            if passed(u, mid):
+                ms_key, ms_label, ms_badge = "passed", f"{best}%" if best is not None else "Validé", "ok"
+            elif any(not a.get("done") for a in m_atts):
+                ms_key, ms_label, ms_badge = "in_progress", "En cours", "bases"
+            elif m_done:
+                ms_key, ms_label, ms_badge = "failed", f"{best}%", "err"
+            else:
+                ms_key, ms_label, ms_badge = "none", "Non fait", "neutral"
+            mod_states[mid] = {
+                "key": ms_key,
+                "label": ms_label,
+                "badge": ms_badge,
+                "best_score": best,
+                "attempts": len(m_atts),
+            }
+
+        if status_filter and status_filter != "all" and s_key != status_filter:
+            continue
+        if module_filter and module_filter != "all" and ":" in module_filter:
+            f_mid, f_state = module_filter.split(":", 1)
+            if f_mid in mod_states:
+                cur_key = mod_states[f_mid]["key"]
+                if f_state == "passed" and cur_key != "passed":
+                    continue
+                if f_state == "not_passed" and cur_key == "passed":
+                    continue
+                if f_state == "failed" and cur_key != "failed":
+                    continue
+                if f_state == "none" and cur_key != "none":
+                    continue
+        if q and q not in u["name"].lower() and q not in u["email"].lower():
+            continue
+
+        rows.append({
+            "uid": uid,
+            "user": u,
+            "name": u["name"],
+            "email": u["email"],
+            "status_key": s_key,
+            "status_label": s_label,
+            "progress_pct": st["progress_pct"],
+            "avg_score": st["avg_score"],
+            "attempts_count": len(u.get("attempts") or []),
+            "passed_count": st["passed_count"],
+            "mod_states": mod_states,
+            "cert": u.get("cert"),
+            "cert_date": u.get("cert_date"),
+            "module_certs": u.get("module_certs") or {},
+        })
+    return rows, counts
+
+
+def global_report_csv(db, status_filter="all", module_filter="all", query=""):
+    """Export cohort-wide (or filtered) learner summary CSV for administrators."""
     out = io.StringIO()
     w = csv.writer(out, delimiter=";")
     w.writerow([
-        "Nom", "E-mail", "Modules validés", "Progression (%)",
+        "Nom", "E-mail", "Statut", "Modules validés", "Progression (%)",
         "Tentatives", "Score moyen (%)", "Certificat final", "Date certificat",
     ])
-    stats = analytics(db)["learner_stats"]
-    for uid, u in learners(db).items():
-        st = stats[uid]
+    rows, _counts = bilan_rows(db, status_filter=status_filter, module_filter=module_filter, query=query)
+    for row in rows:
+        u = row["user"]
         mod_names = ", ".join(MODULES[m]["title"] for m in MODULES if passed(u, m))
         w.writerow([
-            _csv_safe(u["name"]),
-            _csv_safe(u["email"]),
+            _csv_safe(row["name"]),
+            _csv_safe(row["email"]),
+            _csv_safe(row["status_label"]),
             _csv_safe(mod_names),
-            st["progress_pct"],
-            len(u.get("attempts") or []),
-            st["avg_score"] if st["avg_score"] is not None else "",
-            _csv_safe(u.get("cert", "")),
-            _csv_safe(u.get("cert_date", "")),
+            row["progress_pct"],
+            row["attempts_count"],
+            row["avg_score"] if row["avg_score"] is not None else "",
+            _csv_safe(row["cert"] or ""),
+            _csv_safe(row["cert_date"] or ""),
         ])
     return out.getvalue().encode("utf-8-sig")
 

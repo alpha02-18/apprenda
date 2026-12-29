@@ -99,6 +99,15 @@
       return;
     }
 
+    const detailTrigger = ev.target.closest("[data-user-detail]");
+    if (detailTrigger) {
+      ev.preventDefault();
+      closePopovers();
+      const url = detailTrigger.getAttribute("data-user-detail");
+      if (url) openUserDetailModal(url);
+      return;
+    }
+
     const modalClose = ev.target.closest("[data-modal-close]");
     if (modalClose) {
       ev.preventDefault();
@@ -674,6 +683,219 @@
     render("6m");
   }
 
+  // ==================== User Details Modal ====================
+  function escHtml(val) {
+    return String(val == null ? "" : val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function openUserDetailModal(url) {
+    const modal = document.getElementById("modal-user-detail");
+    const titleEl = document.getElementById("title-user-detail");
+    const subEl = document.getElementById("user-detail-sub");
+    const bodyEl = document.getElementById("user-detail-body");
+    const spaceBtn = document.getElementById("user-detail-space");
+    const csvBtn = document.getElementById("user-detail-csv");
+    if (!modal || !bodyEl) return;
+
+    if (titleEl) titleEl.textContent = "Détails de l'apprenant";
+    if (subEl) subEl.textContent = "";
+    bodyEl.innerHTML = '<p style="margin:0;color:var(--mute)">Chargement des informations...</p>';
+    if (spaceBtn) spaceBtn.hidden = true;
+    if (csvBtn) csvBtn.hidden = true;
+
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+
+    fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (d) {
+        const statusCls =
+          d.status_key === "validated" ? "badge-ok" :
+          d.status_key === "in_progress" ? "badge-bases" :
+          d.status_key === "failed" ? "badge-err" : "badge-neutral";
+
+        if (titleEl) {
+          titleEl.innerHTML =
+            escHtml(d.name) +
+            ' <span class="badge ' + statusCls + '" style="margin-left:8px;vertical-align:middle">' +
+            escHtml(d.status_label) + "</span>";
+        }
+        if (subEl) subEl.textContent = d.email || "";
+
+        if (spaceBtn && d.viewer_is_admin && d.space_href) {
+          spaceBtn.href = d.space_href;
+          spaceBtn.hidden = false;
+        }
+        if (csvBtn && d.csv_href) {
+          csvBtn.href = d.csv_href;
+          csvBtn.hidden = false;
+        }
+
+        const avgStr = d.avg_score !== null && d.avg_score !== undefined ? d.avg_score + " %" : "—";
+        const certsTotal = (d.final_cert ? 1 : 0) + (d.module_certs_count || 0);
+
+        let html =
+          '<div class="detail-kpis">' +
+            '<div class="detail-kpi"><small>Progression</small><strong>' + escHtml(d.progress_pct) + '%</strong><span>' + escHtml(d.passed_count) + '/' + escHtml(d.total_modules) + ' modules</span></div>' +
+            '<div class="detail-kpi"><small>Score moyen</small><strong>' + escHtml(avgStr) + '</strong><span>' + escHtml(d.completed_attempts) + ' terminés</span></div>' +
+            '<div class="detail-kpi"><small>Tentatives</small><strong>' + escHtml(d.total_attempts) + '</strong><span>au total</span></div>' +
+            '<div class="detail-kpi"><small>Certificats</small><strong>' + escHtml(certsTotal) + '</strong><span>' + (d.final_cert ? 'Certificat final' : 'En cours') + '</span></div>' +
+          '</div>';
+
+        if (d.final_cert) {
+          html +=
+            '<div class="detail-cert-banner">' +
+              '<div><strong>Certificat final délivré</strong><small>' + escHtml(d.final_cert.id) + (d.final_cert.date ? ' · ' + escHtml(d.final_cert.date) : '') + '</small></div>' +
+              '<a class="btn btn-sm" href="' + escHtml(d.final_cert.href) + '">Télécharger PDF</a>' +
+            '</div>';
+        }
+
+        // Modules
+        html += '<div class="detail-section"><h4>Modules</h4><div class="detail-mod-grid">';
+        (d.modules || []).forEach(function (m) {
+          const scoreLabel = m.best_score !== null && m.best_score !== undefined ? "Meilleur : " + m.best_score + " %" : "Aucune note";
+          html +=
+            '<div class="detail-mod-item">' +
+              '<div class="detail-mod-top"><strong>' + escHtml(m.title) + '</strong><span class="badge badge-' + escHtml(m.badge) + '">' + escHtml(m.state) + '</span></div>' +
+              '<div class="detail-mod-meta"><span>' + escHtml(scoreLabel) + ' · ' + escHtml(m.attempts) + ' tentative(s)</span>' +
+              (m.cert_href ? '<a class="detail-link" href="' + escHtml(m.cert_href) + '">Attestation PDF</a>' : '') +
+              '</div>' +
+            '</div>';
+        });
+        html += '</div></div>';
+
+        // Skills
+        if (d.skills && d.skills.length) {
+          html += '<div class="detail-section"><h4>Maîtrise des compétences</h4>';
+          d.skills.forEach(function (sk) {
+            const skCls = sk.label === "Acquise" ? "badge-ok" : sk.label === "À consolider" ? "badge-warn" : "badge-err";
+            html +=
+              '<div class="skill-row">' +
+                '<div class="skill-head">' +
+                  '<strong>' + escHtml(sk.name) + ' <span class="badge ' + skCls + '" style="margin-left:6px">' + escHtml(sk.label) + '</span></strong>' +
+                  '<small>' + escHtml(sk.got) + '/' + escHtml(sk.total) + ' pts · ' + escHtml(sk.pct) + ' %</small>' +
+                '</div>' +
+                '<div class="meter"><i style="width:' + escHtml(sk.pct) + '%"></i></div>' +
+              '</div>';
+          });
+          html += '</div>';
+        }
+
+        // Attempts history
+        html += '<div class="detail-section"><h4>Historique des tentatives</h4>';
+        if (d.attempts && d.attempts.length) {
+          html += '<div class="detail-attempts">';
+          d.attempts.forEach(function (a) {
+            const bCls = !a.done ? "badge-bases" : a.passed ? "badge-ok" : "badge-err";
+            const bTxt = !a.done ? "En cours" : a.passed ? "Validé" : "Non validé";
+            const scTxt = a.done && a.score !== null && a.score !== undefined ? a.score + " %" : "—";
+            html +=
+              '<div class="detail-attempt-row">' +
+                '<div class="detail-attempt-main"><strong>' + escHtml(a.module_title) + '</strong><small>' + escHtml(a.date) + (a.points && a.points !== "—" ? ' · ' + escHtml(a.points) + ' pts' : '') + '</small></div>' +
+                '<div class="detail-attempt-right">' +
+                  '<span class="detail-attempt-score">' + escHtml(scTxt) + '</span>' +
+                  '<span class="badge ' + bCls + '">' + escHtml(bTxt) + '</span>' +
+                  (a.review_href ? '<a class="btn btn-alt btn-sm" href="' + escHtml(a.review_href) + '">Corrigé</a>' : '') +
+                '</div>' +
+              '</div>';
+          });
+          html += '</div>';
+        } else {
+          html += '<p style="margin:0;color:var(--mute);font-size:13px">Aucune tentative enregistrée pour le moment.</p>';
+        }
+        html += '</div>';
+
+        bodyEl.innerHTML = html;
+      })
+      .catch(function () {
+        bodyEl.innerHTML = '<div class="alert alert-err"><span>Impossible de charger les détails de cet apprenant.</span></div>';
+      });
+  }
+
+  // ==================== Admin View Bilan Filtering ====================
+  function initBilanFilters() {
+    const table = document.getElementById("bilan-table");
+    if (!table) return;
+
+    const pills = Array.from(document.querySelectorAll("[data-bilan-status]"));
+    const modSelect = document.getElementById("bilan-module-filter");
+    const searchInput = document.getElementById("bilan-search-input");
+    const showingEl = document.getElementById("bilan-showing-count");
+    const exportBtn = document.getElementById("bilan-export-filtered");
+    const exportLabel = document.getElementById("bilan-export-label");
+    const emptyFilterRow = document.getElementById("bilan-empty-filter");
+    const rows = Array.from(table.querySelectorAll("tr[data-bilan-row]"));
+
+    let activeStatus = "all";
+    pills.forEach(function (p) {
+      if (p.classList.contains("active")) activeStatus = p.getAttribute("data-bilan-status") || "all";
+    });
+
+    function applyFilters() {
+      const modVal = modSelect ? modSelect.value : "all";
+      const q = (searchInput ? searchInput.value : "").trim().toLowerCase();
+      let visible = 0;
+
+      rows.forEach(function (row) {
+        let show = true;
+        if (activeStatus !== "all" && row.getAttribute("data-status") !== activeStatus) {
+          show = false;
+        }
+        if (show && modVal && modVal !== "all" && modVal.indexOf(":") !== -1) {
+          const parts = modVal.split(":");
+          const cur = row.getAttribute("data-mod-" + parts[0]) || "none";
+          if (parts[1] === "passed" && cur !== "passed") show = false;
+          else if (parts[1] === "not_passed" && cur === "passed") show = false;
+          else if (parts[1] === "failed" && cur !== "failed") show = false;
+          else if (parts[1] === "none" && cur !== "none") show = false;
+        }
+        if (show && q) {
+          const hay = row.getAttribute("data-search") || "";
+          if (hay.indexOf(q) === -1) show = false;
+        }
+        row.hidden = !show;
+        if (show) visible += 1;
+      });
+
+      if (showingEl) showingEl.textContent = visible + " / " + rows.length + " affichés";
+      if (emptyFilterRow) emptyFilterRow.hidden = !(rows.length > 0 && visible === 0);
+
+      if (exportBtn) {
+        const params = new URLSearchParams();
+        if (activeStatus !== "all") params.set("status", activeStatus);
+        if (modVal && modVal !== "all") params.set("module", modVal);
+        if (q) params.set("q", q);
+        const qs = params.toString();
+        exportBtn.href = "/admin/bilan-global.csv" + (qs ? "?" + qs : "");
+        if (exportLabel) {
+          exportLabel.textContent = qs
+            ? "Exporter la sélection (" + visible + ") (CSV)"
+            : "Exporter la sélection (CSV)";
+        }
+      }
+    }
+
+    pills.forEach(function (p) {
+      p.addEventListener("click", function () {
+        activeStatus = p.getAttribute("data-bilan-status") || "all";
+        pills.forEach(function (other) { other.classList.toggle("active", other === p); });
+        applyFilters();
+      });
+    });
+
+    if (modSelect) modSelect.addEventListener("change", applyFilters);
+    if (searchInput) searchInput.addEventListener("input", applyFilters);
+    applyFilters();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     syncThemeSwitch();
     initCertificatePreview();
@@ -681,5 +903,6 @@
     initScrollSpy();
     initQuizCounter();
     initAdminCharts();
+    initBilanFilters();
   });
 })();
