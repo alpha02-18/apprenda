@@ -6,8 +6,8 @@ from apprenda.web import learning
 CSRF = '<input type="hidden" name="csrf" value="{{session.csrf}}">'
 
 FR_MONTHS = (
-    "", "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
-    "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
+    "", "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
 )
 
 MODULE_META = {
@@ -59,6 +59,13 @@ def format_fr_date(value=None):
     if dt is None:
         dt = datetime.now()
     return f"{dt.day} {FR_MONTHS[dt.month]} {dt.year}"
+
+
+def format_num(value):
+    """Affiche un nombre à la française, sans décimale inutile."""
+    if value is None:
+        return "—"
+    return f"{round(float(value), 1):g}".replace(".", ",")
 
 
 def question_counts():
@@ -148,6 +155,12 @@ def build_cert_context(user=None, uid=None):
         "cert_id": user["cert"] if final_unlocked else "APERÇU · IDENTIFIANT ATTRIBUÉ À LA RÉUSSITE",
         "href": final_href,
         "locked": "0" if final_unlocked else "1",
+        "date": default_date,
+        "button": (
+            "Télécharger le certificat (PDF)"
+            if final_unlocked
+            else "Commencer le cours pour avoir votre certificat"
+        ),
         "note": (
             "Certificat officiel prêt au téléchargement."
             if final_unlocked
@@ -160,6 +173,7 @@ def build_cert_context(user=None, uid=None):
     mod_dates = (user.get("module_cert_dates") or {}) if user else {}
     for mid, mod in core.MODULES.items():
         unlocked = mid in mod_certs
+        module_passed = bool(user and core.passed(user, mid))
         cert_id = mod_certs.get(mid, "APERÇU · IDENTIFIANT ATTRIBUÉ À LA RÉUSSITE")
         href = f"/u/{uid}/certificat/{mid}.pdf" if unlocked and uid else ("#modules" if user else "/app")
         tracks.append({
@@ -170,6 +184,12 @@ def build_cert_context(user=None, uid=None):
             "cert_id": cert_id,
             "href": href,
             "locked": "0" if unlocked else "1",
+            "date": format_fr_date(mod_dates.get(mid)) if unlocked else format_fr_date(),
+            "button": (
+                "Télécharger l'attestation (PDF)" if unlocked
+                else "Voir mes modules" if module_passed
+                else "Commencer le cours pour avoir votre certificat"
+            ),
             "note": (
                 "Attestation de module prête au téléchargement."
                 if unlocked
@@ -252,7 +272,9 @@ HEAD = """<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>ENSET Mohammedia · Formation Python</title>
+  <title>{% if page_title %}{{page_title}} · {% endif %}ENSET Mohammedia · Formation Python</title>
+  <meta name="description" content="Formation Python en ligne de l'ENSET Mohammedia : cours, quiz et certificats.">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -269,32 +291,42 @@ HEAD = """<!doctype html>
   </script>
 </head>
 <body>
-{% set base = '/app' if g.me else '/' %}
+{% set is_admin_nav = g.me and g.me.role == 'admin' %}
+{% set base = '/u/' ~ session.uid if g.me and not is_admin_nav else '/' %}
 {% set cur = active_nav if active_nav is defined else 'programme' %}
+<a class="skip-link" href="#contenu">Aller au contenu</a>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="{{base}}" aria-label="ENSET Mohammedia">
+    <a class="brand" href="{{'/admin' if is_admin_nav else base}}" aria-label="ENSET Mohammedia">
       {% if logo %}<img class="brand-logo-img brand-logo-light" src="{{logo_light}}" alt="ENSET Mohammedia"><img class="brand-logo-img brand-logo-dark" src="{{logo_dark}}" alt="ENSET Mohammedia">{% else %}""" + BRAND_LOGO_SVG + """{% endif %}
     </a>
 
     <nav class="nav-links" aria-label="Navigation principale">
+      {% if is_admin_nav %}
+      <a class="nav-link {{'active' if cur == 'admin'}}" href="/admin">Espace</a>
+      <a class="nav-link" href="/admin#apprenants">Apprenants</a>
+      <a class="nav-link {{'active' if cur == 'bilan'}}" href="/admin/bilan">Bilan</a>
+      <a class="nav-link {{'active' if cur == 'messagerie'}}" href="/admin/gmail">Messagerie</a>
+      {% else %}
       <a class="nav-link {{'active' if cur == 'programme'}}" href="{{base}}#programme">Programme</a>
       <a class="nav-link {{'active' if cur == 'modules'}}" href="{{base}}#modules">Modules</a>
       <a class="nav-link {{'active' if cur == 'certificat'}}" href="{{base}}#certificat">Certificat</a>
-      <button type="button" class="nav-link" data-modal-open="modal-ressources">Ressources</button>
-      {% if g.me and g.me.role == 'admin' %}
-      <a class="nav-link {{'active' if cur == 'admin'}}" href="/admin">Administration</a>
       {% endif %}
+      <button type="button" class="nav-link" data-modal-open="modal-ressources">Ressources</button>
       <a class="nav-link" href="#apropos">À propos</a>
     </nav>
 
     <div class="topbar-actions">
-      <div class="search-box">
+      <form class="search-box" role="search" action="{{'/admin/bilan' if is_admin_nav else base}}" method="get">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.2" y2="16.2"></line>
         </svg>
-        <input type="search" data-search-input data-search-base="{{base}}" placeholder="Rechercher..." aria-label="Rechercher un module" oninput="findModules(this.value)">
-      </div>
+        {% if is_admin_nav %}
+        <input type="search" name="q" placeholder="Rechercher..." aria-label="Rechercher un apprenant">
+        {% else %}
+        <input type="search" data-search-input data-search-base="{{base}}" placeholder="Rechercher..." aria-label="Rechercher un module">
+        {% endif %}
+      </form>
 
       <button type="button" class="theme-switch" role="switch" aria-checked="false" aria-label="Basculer entre le mode clair et le mode sombre" data-theme-toggle>
         <span class="switch-icon switch-icon-moon" aria-hidden="true">
@@ -317,7 +349,6 @@ HEAD = """<!doctype html>
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
             <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
           </svg>
-          {% if g.me %}<span class="dot" aria-hidden="true"></span>{% endif %}
         </button>
         <div class="popover" id="pop-notifs" data-popover hidden>
           <div class="popover-head"><span>Notifications</span><span class="badge badge-bases">Info</span></div>
@@ -358,7 +389,7 @@ HEAD = """<!doctype html>
 
       {% if g.me %}
       <form class="btn-cta-desktop" method="post" action="/logout" style="margin:0">""" + CSRF + """
-        <button type="submit" class="btn">Déconnexion</button>
+        <button type="submit" class="btn btn-alt">Déconnexion</button>
       </form>
       {% else %}
       <a class="btn btn-cta-desktop" href="/app">Accéder au cours</a>
@@ -373,20 +404,30 @@ HEAD = """<!doctype html>
   </div>
 
   <nav class="mobile-nav" id="mobile-nav" aria-label="Navigation mobile" hidden>
-    <div class="search-box">
+    <form class="search-box" role="search" action="{{'/admin/bilan' if is_admin_nav else base}}" method="get">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.2" y2="16.2"></line>
       </svg>
-      <input type="search" data-search-input data-search-base="{{base}}" placeholder="Rechercher un module..." aria-label="Rechercher un module" oninput="findModules(this.value)">
-    </div>
+      {% if is_admin_nav %}
+      <input type="search" name="q" placeholder="Rechercher un apprenant..." aria-label="Rechercher un apprenant">
+      {% else %}
+      <input type="search" data-search-input data-search-base="{{base}}" placeholder="Rechercher un module..." aria-label="Rechercher un module">
+      {% endif %}
+    </form>
+    {% if is_admin_nav %}
+    <a class="nav-link" href="/admin">Espace</a>
+    <a class="nav-link" href="/admin#apprenants">Apprenants</a>
+    <a class="nav-link" href="/admin/bilan">Bilan</a>
+    <a class="nav-link" href="/admin/gmail">Messagerie</a>
+    {% else %}
     <a class="nav-link" href="{{base}}#programme">Programme</a>
     <a class="nav-link" href="{{base}}#modules">Modules</a>
     <a class="nav-link" href="{{base}}#certificat">Certificat</a>
+    {% endif %}
     <button type="button" class="nav-link" style="text-align:left" data-modal-open="modal-ressources">Ressources</button>
-    {% if g.me and g.me.role == 'admin' %}<a class="nav-link" href="/admin">Administration</a>{% endif %}
     <a class="nav-link" href="#apropos">À propos</a>
     {% if g.me %}
-    <form method="post" action="/logout" style="margin-top:6px">""" + CSRF + """<button type="submit" class="btn btn-block">Déconnexion</button></form>
+    <form method="post" action="/logout" style="margin-top:6px">""" + CSRF + """<button type="submit" class="btn btn-alt btn-block">Déconnexion</button></form>
     {% else %}
     <div style="display:flex;gap:8px;margin-top:6px">
       <a class="btn btn-alt" style="flex:1" href="/login">Connexion</a>
@@ -413,7 +454,7 @@ FOOT = """<footer class="site-footer" id="apropos">
       <p style="margin-top:0">Tout le nécessaire pour réussir le parcours Python de l'ENSET Mohammedia :</p>
       <ul>
         <li><strong>Prérequis :</strong> Python 3.9 ou plus récent installé sur votre poste.</li>
-        <li><strong>Validation :</strong> quiz de 5 questions tirées d'une banque de 30 questions, seuil de réussite fixé à 70 %, 3 tentatives par module.</li>
+        <li><strong>Validation :</strong> quiz de 5 questions tirées d'une banque de 10 questions par module, seuil de réussite fixé à 70 %, 3 tentatives par module.</li>
         <li><strong>Cours intégrés :</strong> chaque module dispose d'un rappel synthétique et de corrections expliquées après réussite ou fin des tentatives.</li>
         {% if g.me and uid is defined and uid %}
         <li><strong>Calcul formel :</strong> <a href="/u/{{uid}}/sympy" style="color:var(--brand-text);text-decoration:underline">Ouvrir l'atelier interactif</a>.</li>
@@ -474,12 +515,23 @@ FOOT = """<footer class="site-footer" id="apropos">
   </div>
 </div>
 
+<div class="modal-backdrop" id="modal-confirm" data-modal hidden role="alertdialog" aria-modal="true" aria-labelledby="title-confirm" aria-describedby="confirm-text">
+  <div class="modal-dialog modal-dialog-sm">
+    <div class="modal-head"><h3 id="title-confirm">Confirmation</h3></div>
+    <div class="modal-body"><p id="confirm-text" style="margin:0"></p></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-alt" data-modal-close>Annuler</button>
+      <button type="button" class="btn" id="confirm-ok">Confirmer</button>
+    </div>
+  </div>
+</div>
+
 <script src="/static/app.js"></script>
 </body>
 </html>
 """
 
-PAGE = HEAD + """<main class="page-main">
+PAGE = "{% set page_title = ('Quiz · ' ~ modules[quiz.module].title) if quiz else ('Mon espace' if user else '') %}" + HEAD + """<main id="contenu" class="page-main{{' page-narrow' if quiz}}">
 {% if quiz %}
   <a class="back-link" href="/u/{{uid}}">← Retour à l'espace</a>
   <div class="page-hero">
@@ -489,7 +541,7 @@ PAGE = HEAD + """<main class="page-main">
   </div>
   <div class="quiz-progress-bar">
     <span id="quiz-counter" data-total="{{quiz.qids|length}}">0 / {{quiz.qids|length}} questions répondues</span>
-    <span class="badge badge-neutral">Sauvegarde possible à tout moment</span>
+    <div class="meter" aria-hidden="true"><i id="quiz-meter" style="width:{{(100 * quiz.answers|length / quiz.qids|length)|round|int if quiz.qids else 0}}%"></i></div>
   </div>
   <form method="post" id="quiz-form">""" + CSRF + """
     {% for q in quiz.qids %}
@@ -512,6 +564,7 @@ PAGE = HEAD + """<main class="page-main">
     </div>
   </form>
 {% else %}
+  {% if user and is_admin_nav %}<a class="back-link" href="/admin#apprenants">← Retour aux apprenants</a>{% endif %}
   {% if error %}<div class="alert alert-err" role="alert"><span>{{error}}</span></div>{% endif %}
 
   <!-- HERO SECTION -->
@@ -534,8 +587,8 @@ PAGE = HEAD + """<main class="page-main">
         {% endif %}
       </p>
       <div class="hero-cta">
-        <a class="btn btn-lg" href="{{'#modules' if user else '/app'}}">Commencer le cours →</a>
-        <a class="btn btn-alt btn-lg" href="#modules">Découvrir le programme</a>
+        <a class="btn btn-lg" href="{{next_step.href if user else '/app'}}">{{next_step.label if user else 'Commencer le cours'}} →</a>
+        <a class="btn btn-alt btn-lg" href="{{'#progression' if user else '#modules'}}">{{'Voir ma progression' if user else 'Découvrir le programme'}}</a>
       </div>
       <div class="hero-stats" aria-label="Caractéristiques du programme">
         <span class="hero-stat">
@@ -606,7 +659,7 @@ PAGE = HEAD + """<main class="page-main">
     </div>
     {% if user and open_attempts %}
     {% for oa in open_attempts %}
-    <div class="alert" style="border-left:4px solid var(--warn);justify-content:space-between;flex-wrap:wrap;gap:12px">
+    <div class="alert alert-resume">
       <span><strong>Session sauvegardée en cours :</strong> {{oa.title}} ({{oa.answered}}/{{oa.total}} réponses enregistrées)</span>
       <a class="btn btn-sm" href="/u/{{uid}}/quiz/{{oa.id}}">Reprendre le quiz →</a>
     </div>
@@ -614,7 +667,7 @@ PAGE = HEAD + """<main class="page-main">
     {% endif %}
     <div class="modules-grid">
       {% for card in module_cards %}
-      <article class="module-card" data-module>
+      <article class="module-card" data-module="{{card.title}} {{card.desc}} {{card.level}}">
         <div class="module-head">
           <div class="module-title-wrap">
             <span class="module-icon">{{module_icon(card.icon)|safe}}</span>
@@ -627,7 +680,7 @@ PAGE = HEAD + """<main class="page-main">
           <div class="meter" role="progressbar" aria-valuenow="{{card.pct}}" aria-valuemin="0" aria-valuemax="100" aria-label="Progression {{card.title}}">
             <i style="width:{{card.pct}}%"></i>
           </div>
-          <span class="meter-pct">{{card.pct}}%</span>
+          <span class="meter-pct">{{card.pct}} %</span>
         </div>
         <div class="module-meta">
           <span class="status-label {{card.status_cls}}">{{card.status_label}}</span>
@@ -675,13 +728,14 @@ PAGE = HEAD + """<main class="page-main">
         <div class="form-grid-2">
           <div class="field">
             <label for="cert-name">Nom complet</label>
-            <input class="input" id="cert-name" type="text" value="{{cert_default_name}}" placeholder="Votre nom complet">
+            <input class="input" id="cert-name" type="text" value="{{cert_default_name}}" placeholder="Votre nom complet"{% if user %} readonly aria-describedby="cert-lock-hint"{% endif %}>
           </div>
           <div class="field">
             <label for="cert-date">Date d'obtention</label>
-            <input class="input" id="cert-date" type="text" value="{{cert_default_date}}" placeholder="26 Décembre 2026">
+            <input class="input" id="cert-date" type="text" value="{{cert_default_date}}" placeholder="26 décembre 2026"{% if user %} readonly aria-describedby="cert-lock-hint"{% endif %}>
           </div>
         </div>
+        {% if user %}<p class="field-hint" id="cert-lock-hint">Le nom vient de votre compte et la date est fixée à la délivrance.</p>{% endif %}
         <div class="field">
           <label for="cert-track">Parcours certifié</label>
           <select class="input" id="cert-track">
@@ -692,6 +746,8 @@ PAGE = HEAD + """<main class="page-main">
                     data-cert-id="{{tr.cert_id}}"
                     data-href="{{tr.href}}"
                     data-locked="{{tr.locked}}"
+                    data-date="{{tr.date}}"
+                    data-button="{{tr.button}}"
                     data-note="{{tr.note}}">{{tr.label}}</option>
             {% endfor %}
           </select>
@@ -783,8 +839,8 @@ PAGE = HEAD + """<main class="page-main">
               {% for a in done|reverse %}
               <tr>
                 <td><strong>{{modules[a.module].title}}</strong><br><small style="color:var(--mute)">{{a.date}}</small></td>
-                <td><span class="badge {{'badge-ok' if a.passed else 'badge-warn'}}">{{a.score}} %</span></td>
-                <td><a class="badge badge-bases" href="/u/{{uid}}/review/{{a.id}}">Voir</a></td>
+                <td><span class="badge {{'badge-ok' if a.passed else 'badge-warn'}}">{{a.score|num}} %</span></td>
+                <td><a class="table-link" href="/u/{{uid}}/review/{{a.id}}" aria-label="Voir la correction : {{modules[a.module].title}}">Voir</a></td>
               </tr>
               {% else %}
               <tr><td colspan="3" style="color:var(--mute)">Aucun résultat enregistré.</td></tr>

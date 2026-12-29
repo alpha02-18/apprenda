@@ -22,7 +22,7 @@ WHY = {
        "[x²/2] de 0 à 1 donne 1/2.", "La dérivée de sin est cos.", "(a+b)² = a² + 2ab + b².", "Différence de deux carrés.", "2 + 3 = 5 et 2 × 3 = 6."],
 }
 
-LESSON = """<main class="page-main page-narrow">
+LESSON = """<main id="contenu" class="page-main page-narrow">
   <a class="back-link" href="/u/{{uid}}">← Retour à l'espace</a>
   <div class="page-hero">
     <span class="badge badge-bases">Cours du module</span>
@@ -55,11 +55,11 @@ LESSON = """<main class="page-main page-narrow">
   </div>
 </main>"""
 
-REVIEW = """<main class="page-main page-narrow">
+REVIEW = """<main id="contenu" class="page-main page-narrow">
   <a class="back-link" href="/u/{{uid}}">← Retour à l'espace</a>
   <div class="page-hero">
     <span class="badge {{'badge-ok' if a.passed else 'badge-warn'}}">{{'Module validé' if a.passed else 'Tentative enregistrée'}}</span>
-    <h1>{{a.score}} % — {{'Module réussi, bravo !' if a.passed else 'Encore un effort !'}}</h1>
+    <h1>{{a.score|num}} % — {{'Module réussi, bravo !' if a.passed else 'Encore un effort !'}}</h1>
     <p>{{title}}{% if points_total %} · Note pondérée : <strong>{{points_got}} / {{points_total}}</strong>{% endif %}{% if a.date %} · {{a.date}}{% endif %}</p>
   </div>
   {% if skill_cards %}
@@ -111,7 +111,7 @@ def register(app, head, get_user, foot=""):
         mod_status = core.status(user, mid)
         can_quiz = g.me["role"] != "admin" and mod_status in ("ouvert", "en cours")
         return render_template_string(
-            head + LESSON + foot,
+            "{% set page_title = 'Cours · ' ~ title %}" + head + LESSON + foot,
             uid=uid,
             mid=mid,
             title=core.MODULES[mid]["title"],
@@ -147,7 +147,7 @@ def register(app, head, get_user, foot=""):
                 "badge_cls": badge_cls,
             })
         return render_template_string(
-            head + REVIEW + foot,
+            "{% set page_title = 'Correction · ' ~ title %}" + head + REVIEW + foot,
             uid=uid,
             a=a,
             reveal=reveal,

@@ -219,3 +219,48 @@ def test_skill_aggregation_sums_instead_of_overwriting(isolate_runtime):
     assert res.status_code == 200
     html = res.get_data(as_text=True)
     assert "80 % · Acquise" in html
+
+
+def test_frontend_navigation_errors_and_forms(isolate_runtime):
+    core.add_user("a", "Admin", "admin@test.com", "secret123", "admin")
+    core.add_user("u1", "M. Inès", "ines@test.com", "secret123")
+    client = app.test_client()
+
+    expired = client.post("/login", data={})
+    assert expired.status_code == 400
+    assert "Session expirée" in expired.get_data(as_text=True)
+
+    token = _csrf(client)
+    failed = client.post("/login", data={"csrf": token, "email": "ines@test.com", "password": "mauvais-mdp"})
+    assert 'value="ines@test.com"' in failed.get_data(as_text=True)
+
+    _login(client, "ines@test.com")
+    missing = client.get("/introuvable")
+    assert missing.status_code == 404
+    assert "Déconnexion" in missing.get_data(as_text=True)
+    dashboard = client.get("/u/u1").get_data(as_text=True)
+    assert 'href="/u/u1#modules"' in dashboard
+    assert 'href="/u/u1/lesson/py">Commencer le cours' in dashboard
+
+    _login(client, "admin@test.com")
+    admin_html = client.get("/admin").get_data(as_text=True)
+    assert "#programme" not in admin_html
+    assert 'action="/admin/bilan"' in admin_html
+
+
+def test_timeline_activity_and_search_are_accurate(isolate_runtime):
+    core.add_user("u1", "M. Inès", "ines@test.com", "secret123")
+    core.add_user("u2", "Omar", "omar@test.com", "secret123")
+    db = core.load()
+    for uid, date, score in (("u1", "01/01/2020 10:00", 62.5), ("u2", "02/01/2020 10:00", 80.0)):
+        db["users"][uid]["attempts"] = [{
+            "id": f"{uid}-a", "module": "py", "seed": "s", "qids": [], "answers": {},
+            "done": True, "passed": score >= 70, "score": score, "skills": {}, "date": date,
+        }]
+    stats = core.analytics(db)
+    assert all(p["value"] is None for p in stats["timeline"]["6m"]["points"])
+    assert "Omar" in stats["recent_activity"][0]["title"]
+    assert "M. Inès" in stats["recent_activity"][1]["title"]
+    assert "62,5 %" in stats["recent_activity"][1]["title"]
+    rows, _counts = core.bilan_rows(db, query="ines")
+    assert [r["uid"] for r in rows] == ["u1"]

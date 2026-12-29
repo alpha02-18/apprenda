@@ -2,6 +2,10 @@
 (function () {
   "use strict";
 
+  function num(value) {
+    return Number(value).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+  }
+
   // ==================== Theme Switch ====================
   function syncThemeSwitch() {
     const isDark = document.documentElement.dataset.theme === "dark";
@@ -38,7 +42,7 @@
     if (!cards.length) return;
     let visible = 0;
     cards.forEach(function (card) {
-      const hay = normalize(card.textContent);
+      const hay = normalize(card.getAttribute("data-module") || card.textContent);
       const show = !q || hay.includes(q);
       card.hidden = !show;
       if (show) visible += 1;
@@ -58,11 +62,108 @@
     });
   }
 
+  let lastFocus = null;
+  let confirmAction = null;
+
+  function focusables(modal) {
+    return Array.from(
+      modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex="0"]')
+    ).filter(function (node) { return node.offsetParent !== null; });
+  }
+
+  function openModal(modal) {
+    lastFocus = document.activeElement;
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+    const first = focusables(modal)[0];
+    if (first) first.focus();
+  }
+
   function closeModals() {
+    let wasOpen = false;
     document.querySelectorAll("[data-modal]").forEach(function (m) {
+      if (!m.hidden) wasOpen = true;
       m.hidden = true;
     });
     document.body.style.overflow = "";
+    confirmAction = null;
+    if (wasOpen && lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    lastFocus = null;
+  }
+
+  function closeMobileNav() {
+    const nav = document.getElementById("mobile-nav");
+    const btn = document.querySelector("[data-mobile-toggle]");
+    if (nav) nav.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function askConfirm(message, danger, action) {
+    const modal = document.getElementById("modal-confirm");
+    const text = document.getElementById("confirm-text");
+    const ok = document.getElementById("confirm-ok");
+    if (!modal || !text || !ok) {
+      if (window.confirm(message)) action();
+      return;
+    }
+    text.textContent = message;
+    ok.classList.toggle("btn-danger", danger);
+    openModal(modal);
+    confirmAction = action;
+  }
+
+  function initForms() {
+    const okBtn = document.getElementById("confirm-ok");
+    if (okBtn) {
+      okBtn.addEventListener("click", function () {
+        const action = confirmAction;
+        closeModals();
+        if (action) action();
+      });
+    }
+
+    document.addEventListener("submit", function (ev) {
+      const form = ev.target;
+      const submitter = ev.submitter;
+      if (form.dataset.busy === "1") {
+        ev.preventDefault();
+        return;
+      }
+
+      let message = form.getAttribute("data-confirm");
+      if (form.id === "quiz-form" && submitter && submitter.value === "finish") {
+        const missing =
+          form.querySelectorAll(".question-card").length -
+          form.querySelectorAll('input[type="radio"]:checked').length;
+        if (missing > 0) {
+          message =
+            (missing === 1 ? "Il reste 1 question sans réponse. " : "Il reste " + missing + " questions sans réponse. ") +
+            "Terminer quand même ? Cette tentative sera comptabilisée.";
+        }
+      }
+
+      if (message && form.dataset.confirmed !== "1") {
+        ev.preventDefault();
+        askConfirm(message, form.hasAttribute("data-confirm-danger"), function () {
+          form.dataset.confirmed = "1";
+          form.requestSubmit(submitter || undefined);
+        });
+        return;
+      }
+
+      form.dataset.busy = "1";
+      setTimeout(function () {
+        form.querySelectorAll('button[type="submit"]').forEach(function (b) { b.disabled = true; });
+      }, 0);
+    });
+
+    window.addEventListener("pageshow", function () {
+      document.querySelectorAll("form[data-busy]").forEach(function (form) {
+        delete form.dataset.busy;
+        delete form.dataset.confirmed;
+        form.querySelectorAll('button[type="submit"]').forEach(function (b) { b.disabled = false; });
+      });
+    });
   }
 
   document.addEventListener("click", function (ev) {
@@ -81,6 +182,7 @@
       if (!pop) return;
       const opening = pop.hidden;
       closePopovers(pop);
+      closeMobileNav();
       pop.hidden = !opening;
       popTrigger.setAttribute("aria-expanded", opening ? "true" : "false");
       return;
@@ -92,10 +194,7 @@
       closePopovers();
       const targetId = modalTrigger.getAttribute("data-modal-open");
       const modal = document.getElementById(targetId);
-      if (modal) {
-        modal.hidden = false;
-        document.body.style.overflow = "hidden";
-      }
+      if (modal) openModal(modal);
       return;
     }
 
@@ -122,6 +221,7 @@
 
     const mobileTrigger = ev.target.closest("[data-mobile-toggle]");
     if (mobileTrigger) {
+      closePopovers();
       const nav = document.getElementById("mobile-nav");
       if (nav) {
         const opening = nav.hidden;
@@ -132,12 +232,7 @@
     }
 
     const mobileLink = ev.target.closest("#mobile-nav a");
-    if (mobileLink) {
-      const nav = document.getElementById("mobile-nav");
-      const btn = document.querySelector("[data-mobile-toggle]");
-      if (nav) nav.hidden = true;
-      if (btn) btn.setAttribute("aria-expanded", "false");
-    }
+    if (mobileLink) closeMobileNav();
 
     if (!ev.target.closest(".popover-wrap")) {
       closePopovers();
@@ -148,24 +243,54 @@
     if (ev.key === "Escape") {
       closePopovers();
       closeModals();
+      closeMobileNav();
+      return;
+    }
+    if (ev.key !== "Tab") return;
+    const modal = document.querySelector("[data-modal]:not([hidden])");
+    if (!modal) return;
+    const items = focusables(modal);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (ev.shiftKey && document.activeElement === first) {
+      ev.preventDefault();
+      last.focus();
+    } else if (!ev.shiftKey && document.activeElement === last) {
+      ev.preventDefault();
+      first.focus();
     }
   });
 
   // Search Enter key: scroll to #modules or redirect to base#modules
   document.querySelectorAll("[data-search-input]").forEach(function (input) {
+    input.addEventListener("input", function () { window.findModules(input.value); });
     input.addEventListener("keydown", function (ev) {
       if (ev.key !== "Enter") return;
       const section = document.getElementById("modules");
       if (section) {
         ev.preventDefault();
         window.findModules(input.value);
-        section.scrollIntoView({ behavior: "smooth", block: "start" });
+        closeMobileNav();
+        section.scrollIntoView({ block: "start" });
       } else {
+        ev.preventDefault();
         const base = input.getAttribute("data-search-base") || "/";
+        try { sessionStorage.setItem("module-search", input.value); } catch (e) {}
         window.location.href = base + "#modules";
       }
     });
   });
+
+  function restoreSearch() {
+    if (!document.getElementById("modules")) return;
+    let saved = null;
+    try {
+      saved = sessionStorage.getItem("module-search");
+      sessionStorage.removeItem("module-search");
+    } catch (e) {}
+    if (saved) window.findModules(saved);
+  }
 
   // ==================== Certificate Live Preview ====================
   function initCertificatePreview() {
@@ -196,6 +321,10 @@
       if (trackSelect) {
         const opt = trackSelect.options[trackSelect.selectedIndex];
         if (opt) {
+          if (dateInput && dateInput.readOnly && opt.dataset.date) {
+            dateInput.value = opt.dataset.date;
+            if (previewDate) previewDate.textContent = opt.dataset.date;
+          }
           if (previewTrack) previewTrack.textContent = opt.dataset.subtitle || opt.text;
           if (previewDesc) {
             previewDesc.textContent =
@@ -212,15 +341,15 @@
               downloadBtn.setAttribute("href", href);
               downloadBtn.setAttribute("aria-disabled", "false");
               downloadBtn.classList.remove("is-locked");
-              if (btnLabel) btnLabel.textContent = "Télécharger le certificat (PDF)";
+              if (btnLabel) btnLabel.textContent = opt.dataset.button || "Télécharger le certificat (PDF)";
               if (iconDl) iconDl.removeAttribute("hidden");
               if (iconGo) iconGo.setAttribute("hidden", "");
-              if (noteEl) noteEl.textContent = "Certificat officiel prêt au téléchargement.";
+              if (noteEl) noteEl.textContent = opt.dataset.note || "Certificat officiel prêt au téléchargement.";
             } else if (href && locked) {
               downloadBtn.setAttribute("href", href);
               downloadBtn.setAttribute("aria-disabled", "false");
               downloadBtn.classList.add("is-locked");
-              if (btnLabel) btnLabel.textContent = "Commencer le cours pour avoir votre certificat";
+              if (btnLabel) btnLabel.textContent = opt.dataset.button || "Commencer le cours pour avoir votre certificat";
               if (iconDl) iconDl.setAttribute("hidden", "");
               if (iconGo) iconGo.removeAttribute("hidden");
               if (noteEl) {
@@ -275,15 +404,24 @@
     const form = document.getElementById("quiz-form");
     if (!counter || !form) return;
     const total = Number(counter.getAttribute("data-total") || 0);
+    const meter = document.getElementById("quiz-meter");
+    let dirty = false;
     function update() {
       const answered = form.querySelectorAll('input[type="radio"]:checked').length;
       counter.textContent = answered + " / " + total + " questions répondues";
+      if (meter && total) meter.style.width = Math.round((100 * answered) / total) + "%";
     }
-    form.addEventListener("change", update);
+    form.addEventListener("change", function () {
+      dirty = true;
+      update();
+    });
+    window.addEventListener("beforeunload", function (ev) {
+      if (dirty && form.dataset.busy !== "1") ev.preventDefault();
+    });
     update();
   }
 
-  // ==================== Looping Hero IDE Animation ====================
+  // ==================== Hero IDE Animation ====================
   function initCodeWindowAnimation() {
     const win = document.getElementById("hero-code-window");
     const codeEl = document.getElementById("hero-code-content");
@@ -338,6 +476,7 @@
     let timer = null;
     let isVisible = true;
     let isRunning = false;
+    let hasFinished = false;
     let runToken = 0;
 
     function setStatus(state, label) {
@@ -388,8 +527,6 @@
       const token = runToken;
       isRunning = true;
 
-      codeEl.classList.remove("code-fading");
-      termEl.classList.remove("code-fading");
       codeEl.textContent = "";
       renderIdleTerminal(false);
       setStatus("is-typing", "Édition...");
@@ -498,20 +635,15 @@
         idlePrompt.className = "term-prompt";
         idlePrompt.textContent = "$ ";
         termEl.appendChild(idlePrompt);
-        termEl.appendChild(makeCaret("term-caret"));
-
-        wait(2900, token, function () {
-          codeEl.classList.add("code-fading");
-          termEl.classList.add("code-fading");
-          wait(300, token, startCycle);
-        });
+        isRunning = false;
+        hasFinished = true;
       }
 
       wait(260, token, stepCode);
     }
 
     function maybeResume() {
-      if (!document.hidden && isVisible && !isRunning) {
+      if (!document.hidden && isVisible && !isRunning && !hasFinished) {
         startCycle();
       }
     }
@@ -574,13 +706,17 @@
       return node;
     }
 
+    let currentPeriod = "6m";
+
     function render(periodKey) {
+      currentPeriod = periodKey;
       const series = timeline[periodKey] || timeline["6m"];
       if (!series || !series.points || !series.points.length) return;
       if (subtitleEl && series.subtitle) subtitleEl.textContent = series.subtitle;
 
       const pts = series.points;
-      const W = 600, H = 220;
+      const W = Math.max(260, Math.round(svg.getBoundingClientRect().width) || 600), H = 220;
+      svg.setAttribute("viewBox", "0 0 " + W + " " + H);
       const padL = 44, padR = 26, padT = 26, padB = 30;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
@@ -605,46 +741,25 @@
           x: padL - 10, y: y + 4,
           "text-anchor": "end",
           class: "admin-chart-axis",
-        }, v + "%"));
+        }, v + " %"));
       });
 
       const coords = pts.map(function (p, i) {
         const ratio = pts.length > 1 ? i / (pts.length - 1) : 0.5;
+        const hasValue = p.value !== null && p.value !== undefined;
         const val = Math.max(0, Math.min(100, Number(p.value) || 0));
         return {
           x: padL + ratio * plotW,
           y: padT + plotH * (1 - val / 100),
           label: p.label || "",
           value: val,
+          hasValue: hasValue,
         };
       });
 
-      // Smooth cubic bezier path
-      let lineD = "M " + coords[0].x.toFixed(1) + " " + coords[0].y.toFixed(1);
-      for (let i = 0; i < coords.length - 1; i++) {
-        const p0 = coords[i];
-        const p1 = coords[i + 1];
-        const cx = ((p0.x + p1.x) / 2).toFixed(1);
-        lineD += " C " + cx + " " + p0.y.toFixed(1) + ", " + cx + " " + p1.y.toFixed(1) + ", " + p1.x.toFixed(1) + " " + p1.y.toFixed(1);
-      }
-
-      const last = coords[coords.length - 1];
-      const baseY = (padT + plotH).toFixed(1);
-      const areaD = lineD + " L " + last.x.toFixed(1) + " " + baseY + " L " + coords[0].x.toFixed(1) + " " + baseY + " Z";
-
-      svg.appendChild(el("path", { d: areaD, fill: "url(#adminAreaGrad)" }));
-      svg.appendChild(el("path", { d: lineD, fill: "none", stroke: "#3b82f6", "stroke-width": "2.6", "stroke-linecap": "round" }));
-
-      // Points and X-axis labels
+      const labelStep = Math.max(1, Math.ceil(40 / (plotW / Math.max(1, coords.length - 1))));
       coords.forEach(function (c, idx) {
-        const isLast = idx === coords.length - 1;
-        if (isLast) {
-          svg.appendChild(el("circle", { cx: c.x, cy: c.y, r: "8", fill: "#3b82f6", opacity: "0.22" }));
-        }
-        svg.appendChild(el("circle", {
-          cx: c.x, cy: c.y, r: isLast ? "4.5" : "3.5",
-          fill: "#60a5fa", stroke: "#1d4ed8", "stroke-width": "1.5",
-        }));
+        if ((coords.length - 1 - idx) % labelStep !== 0) return;
         svg.appendChild(el("text", {
           x: c.x, y: H - 8,
           "text-anchor": "middle",
@@ -652,8 +767,46 @@
         }, c.label));
       });
 
+      const known = coords.filter(function (c) { return c.hasValue; });
+      if (!known.length) {
+        svg.appendChild(el("text", {
+          x: padL + plotW / 2, y: padT + plotH / 2,
+          "text-anchor": "middle",
+          class: "admin-chart-axis",
+        }, "Aucun résultat sur cette période"));
+        return;
+      }
+
+      // Smooth cubic bezier path
+      let lineD = "M " + known[0].x.toFixed(1) + " " + known[0].y.toFixed(1);
+      for (let i = 0; i < known.length - 1; i++) {
+        const p0 = known[i];
+        const p1 = known[i + 1];
+        const cx = ((p0.x + p1.x) / 2).toFixed(1);
+        lineD += " C " + cx + " " + p0.y.toFixed(1) + ", " + cx + " " + p1.y.toFixed(1) + ", " + p1.x.toFixed(1) + " " + p1.y.toFixed(1);
+      }
+
+      const last = known[known.length - 1];
+      const baseY = (padT + plotH).toFixed(1);
+      const areaD = lineD + " L " + last.x.toFixed(1) + " " + baseY + " L " + known[0].x.toFixed(1) + " " + baseY + " Z";
+
+      svg.appendChild(el("path", { d: areaD, fill: "url(#adminAreaGrad)" }));
+      svg.appendChild(el("path", { d: lineD, fill: "none", stroke: "#3b82f6", "stroke-width": "2.6", "stroke-linecap": "round" }));
+
+      // Points
+      known.forEach(function (c, idx) {
+        const isLast = idx === known.length - 1;
+        if (isLast) {
+          svg.appendChild(el("circle", { cx: c.x, cy: c.y, r: "8", fill: "#3b82f6", opacity: "0.22" }));
+        }
+        svg.appendChild(el("circle", {
+          cx: c.x, cy: c.y, r: isLast ? "4.5" : "3.5",
+          fill: "#60a5fa", stroke: "#1d4ed8", "stroke-width": "1.5",
+        }));
+      });
+
       // Floating pill badge above last data point
-      const pillText = last.value.toFixed(1).replace(/\.0$/, "") + "%";
+      const pillText = num(last.value) + " %";
       const pillW = Math.max(46, pillText.length * 7.5 + 16);
       const pillH = 22;
       const pillX = Math.min(W - pillW - 4, Math.max(padL, last.x - pillW / 2));
@@ -674,13 +827,22 @@
         tabs.forEach(function (b) {
           const active = b === btn;
           b.classList.toggle("active", active);
-          b.setAttribute("aria-selected", active ? "true" : "false");
+          b.setAttribute("aria-pressed", active ? "true" : "false");
         });
         render(btn.getAttribute("data-period") || "6m");
       });
     });
 
     render("6m");
+    if ("ResizeObserver" in window) {
+      let lastWidth = svg.getBoundingClientRect().width;
+      new ResizeObserver(function () {
+        const width = svg.getBoundingClientRect().width;
+        if (Math.abs(width - lastWidth) < 1) return;
+        lastWidth = width;
+        render(currentPeriod);
+      }).observe(svg);
+    }
   }
 
   // ==================== User Details Modal ====================
@@ -692,6 +854,8 @@
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
   }
+
+  let detailRequest = 0;
 
   function openUserDetailModal(url) {
     const modal = document.getElementById("modal-user-detail");
@@ -708,8 +872,9 @@
     if (spaceBtn) spaceBtn.hidden = true;
     if (csvBtn) csvBtn.hidden = true;
 
-    modal.hidden = false;
-    document.body.style.overflow = "hidden";
+    openModal(modal);
+    detailRequest += 1;
+    const request = detailRequest;
 
     fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (res) {
@@ -717,6 +882,7 @@
         return res.json();
       })
       .then(function (d) {
+        if (request !== detailRequest) return;
         const statusCls =
           d.status_key === "validated" ? "badge-ok" :
           d.status_key === "in_progress" ? "badge-bases" :
@@ -739,12 +905,12 @@
           csvBtn.hidden = false;
         }
 
-        const avgStr = d.avg_score !== null && d.avg_score !== undefined ? d.avg_score + " %" : "—";
+        const avgStr = d.avg_score !== null && d.avg_score !== undefined ? num(d.avg_score) + " %" : "—";
         const certsTotal = (d.final_cert ? 1 : 0) + (d.module_certs_count || 0);
 
         let html =
           '<div class="detail-kpis">' +
-            '<div class="detail-kpi"><small>Progression</small><strong>' + escHtml(d.progress_pct) + '%</strong><span>' + escHtml(d.passed_count) + '/' + escHtml(d.total_modules) + ' modules</span></div>' +
+            '<div class="detail-kpi"><small>Progression</small><strong>' + escHtml(d.progress_pct) + ' %</strong><span>' + escHtml(d.passed_count) + '/' + escHtml(d.total_modules) + ' modules</span></div>' +
             '<div class="detail-kpi"><small>Score moyen</small><strong>' + escHtml(avgStr) + '</strong><span>' + escHtml(d.completed_attempts) + ' terminés</span></div>' +
             '<div class="detail-kpi"><small>Tentatives</small><strong>' + escHtml(d.total_attempts) + '</strong><span>au total</span></div>' +
             '<div class="detail-kpi"><small>Certificats</small><strong>' + escHtml(certsTotal) + '</strong><span>' + (d.final_cert ? 'Certificat final' : 'En cours') + '</span></div>' +
@@ -761,7 +927,7 @@
         // Modules
         html += '<div class="detail-section"><h4>Modules</h4><div class="detail-mod-grid">';
         (d.modules || []).forEach(function (m) {
-          const scoreLabel = m.best_score !== null && m.best_score !== undefined ? "Meilleur : " + m.best_score + " %" : "Aucune note";
+          const scoreLabel = m.best_score !== null && m.best_score !== undefined ? "Meilleur : " + num(m.best_score) + " %" : "Aucune note";
           html +=
             '<div class="detail-mod-item">' +
               '<div class="detail-mod-top"><strong>' + escHtml(m.title) + '</strong><span class="badge badge-' + escHtml(m.badge) + '">' + escHtml(m.state) + '</span></div>' +
@@ -796,7 +962,7 @@
           d.attempts.forEach(function (a) {
             const bCls = !a.done ? "badge-bases" : a.passed ? "badge-ok" : "badge-err";
             const bTxt = !a.done ? "En cours" : a.passed ? "Validé" : "Non validé";
-            const scTxt = a.done && a.score !== null && a.score !== undefined ? a.score + " %" : "—";
+            const scTxt = a.done && a.score !== null && a.score !== undefined ? num(a.score) + " %" : "—";
             html +=
               '<div class="detail-attempt-row">' +
                 '<div class="detail-attempt-main"><strong>' + escHtml(a.module_title) + '</strong><small>' + escHtml(a.date) + (a.points && a.points !== "—" ? ' · ' + escHtml(a.points) + ' pts' : '') + '</small></div>' +
@@ -816,6 +982,7 @@
         bodyEl.innerHTML = html;
       })
       .catch(function () {
+        if (request !== detailRequest) return;
         bodyEl.innerHTML = '<div class="alert alert-err"><span>Impossible de charger les détails de cet apprenant.</span></div>';
       });
   }
@@ -836,12 +1003,13 @@
 
     let activeStatus = "all";
     pills.forEach(function (p) {
+      p.setAttribute("aria-pressed", p.classList.contains("active") ? "true" : "false");
       if (p.classList.contains("active")) activeStatus = p.getAttribute("data-bilan-status") || "all";
     });
 
     function applyFilters() {
       const modVal = modSelect ? modSelect.value : "all";
-      const q = (searchInput ? searchInput.value : "").trim().toLowerCase();
+      const q = normalize(searchInput ? searchInput.value : "");
       let visible = 0;
 
       rows.forEach(function (row) {
@@ -858,7 +1026,7 @@
           else if (parts[1] === "none" && cur !== "none") show = false;
         }
         if (show && q) {
-          const hay = row.getAttribute("data-search") || "";
+          const hay = normalize(row.getAttribute("data-search"));
           if (hay.indexOf(q) === -1) show = false;
         }
         row.hidden = !show;
@@ -886,7 +1054,10 @@
     pills.forEach(function (p) {
       p.addEventListener("click", function () {
         activeStatus = p.getAttribute("data-bilan-status") || "all";
-        pills.forEach(function (other) { other.classList.toggle("active", other === p); });
+        pills.forEach(function (other) {
+          other.classList.toggle("active", other === p);
+          other.setAttribute("aria-pressed", other === p ? "true" : "false");
+        });
         applyFilters();
       });
     });
@@ -898,6 +1069,8 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     syncThemeSwitch();
+    initForms();
+    restoreSearch();
     initCertificatePreview();
     initCodeWindowAnimation();
     initScrollSpy();

@@ -1,4 +1,4 @@
-import csv, io, json, os, random, secrets, smtplib, ssl, uuid
+import csv, io, json, os, random, secrets, smtplib, ssl, unicodedata, uuid
 from datetime import datetime
 from email import message_from_bytes, policy
 from email.message import EmailMessage
@@ -633,20 +633,10 @@ def analytics(db):
                 mo = 12
                 y -= 1
         keys.reverse()
-        last_val = None
         for ky, km in keys:
             vals = monthly_scores.get((ky, km))
-            if vals:
-                v = round(sum(vals) / len(vals), 1)
-                last_val = v
-            else:
-                v = last_val
+            v = round(sum(vals) / len(vals), 1) if vals else None
             pts.append({"label": month_abbr[km], "value": v})
-        # Fill leading empty months gracefully with avg_score or 0
-        first_known = next((p["value"] for p in pts if p["value"] is not None), avg_score)
-        for p in pts:
-            if p["value"] is None:
-                p["value"] = round(first_known, 1) if first_known else 0.0
         return pts
 
     all_keys = sorted(monthly_scores.keys())
@@ -676,12 +666,22 @@ def analytics(db):
         for a in reversed(u.get("attempts") or []):
             if a.get("done") and a.get("score") is not None:
                 m_title = MODULES.get(a.get("module"), {}).get("title", a.get("module", ""))
+                score_txt = f"{round(float(a['score']), 1):g}".replace(".", ",")
                 recent_activity.append({
-                    "kind": "quiz" if a.get("passed") else "user",
-                    "title": f"{'Module validé' if a.get('passed') else 'Tentative'} · {u['name']} ({m_title} · {a['score']}%)",
+                    "kind": "quiz" if a.get("passed") else "try",
+                    "title": f"{'Module validé' if a.get('passed') else 'Tentative'} · {u['name']} ({m_title} · {score_txt} %)",
                     "date": a.get("date") or "Récent",
                 })
                 break
+    def _activity_key(ev):
+        for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(ev["date"], fmt)
+            except ValueError:
+                pass
+        return datetime.min
+
+    recent_activity.sort(key=_activity_key, reverse=True)
     if len(recent_activity) < 4:
         for uid, u in list(users.items())[:4]:
             if len(recent_activity) >= 4:
@@ -942,11 +942,16 @@ def learner_detail(uid, user, locked=None):
     }
 
 
+def _fold(value):
+    text = unicodedata.normalize("NFD", str(value or "").lower())
+    return "".join(ch for ch in text if not unicodedata.combining(ch)).strip()
+
+
 def bilan_rows(db, status_filter="all", module_filter="all", query=""):
     """Build filterable global bilan rows for the admin View Bilan page and CSV export."""
     stats = analytics(db)["learner_stats"]
     locked = db.get("locked", [])
-    q = (query or "").strip().lower()
+    q = _fold(query)
     rows = []
     counts = {"all": 0, "validated": 0, "in_progress": 0, "failed": 0, "not_started": 0}
 
@@ -991,7 +996,7 @@ def bilan_rows(db, status_filter="all", module_filter="all", query=""):
                     continue
                 if f_state == "none" and cur_key != "none":
                     continue
-        if q and q not in u["name"].lower() and q not in u["email"].lower():
+        if q and q not in _fold(f"{u['name']} {u['email']}"):
             continue
 
         rows.append({
