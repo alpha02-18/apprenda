@@ -15,37 +15,28 @@ def _login(client, email, password="secret123"):
     return client.post("/login", data={"csrf": token, "email": email, "password": password})
 
 
-def test_seed_demo_ten_learners_all_have_attempts(isolate_runtime):
-    core.seed_demo()
-    db = core.load()
-    learners = core.learners(db)
-    assert len(learners) == 10
-    for uid in [f"u{i}" for i in range(10)]:
-        assert uid in learners
-        assert len(learners[uid]["attempts"]) >= 1
+def _setup_cohort():
+    """Create minimal test learners (Amine in progress, Nour certified) via core APIs."""
+    core.add_user("u0", "Amine", "amine@example.com", "secret123")
+    a_py = core.start("u0", "py", "u0-py")
+    core.answer("u0", a_py["id"], {q: core.BANK[q]["good"] for q in a_py["qids"]}, finish=True)
+    a_data = core.start("u0", "data", "u0-data")
+    core.answer("u0", a_data["id"], {q: core.BANK[q]["good"] for q in a_data["qids"][:2]}, finish=False)
 
-    # u0 has passed py and saved partial data session
-    assert core.passed(learners["u0"], "py") is True
-    assert core.status(learners["u0"], "data") == "en cours"
-    assert core.status(learners["u0"], "cf") == "verrouillé"
-
-    # u2 exhausted all 3 tries on py without cert
-    assert core.status(learners["u2"], "py") == "épuisé"
-    assert "cert" not in learners["u2"]
-
-    # u7 and u9 are certified with unique IDs
-    assert learners["u7"]["cert"].startswith("CERT-")
-    assert learners["u9"]["cert"].startswith("CERT-")
-    assert learners["u7"]["cert"] != learners["u9"]["cert"]
+    core.add_user("u7", "Nour", "nour@example.com", "secret123")
+    for mid in core.MODULES:
+        att = core.start("u7", mid, f"u7-{mid}")
+        core.answer("u7", att["id"], {q: core.BANK[q]["good"] for q in att["qids"]}, finish=True)
+    core.certify("u7")
 
 
 def test_analytics_and_exports(isolate_runtime):
-    core.seed_demo()
+    _setup_cohort()
     db = core.load()
     stats = core.analytics(db)
-    assert stats["total_learners"] == 10
-    assert stats["certified_count"] == 2
-    assert stats["completed_attempts"] >= 10
+    assert stats["total_learners"] == 2
+    assert stats["certified_count"] == 1
+    assert stats["completed_attempts"] == 4
     assert len(stats["by_module"]) == len(core.MODULES)
     assert len(stats["by_skill"]) > 0
     # Skills sorted ascending by pct
@@ -91,7 +82,7 @@ def test_symbolic_evaluate_and_security():
 
 
 def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
-    core.seed_demo()
+    _setup_cohort()
     core.add_user("adm", "Admin", "admin@test.com", "secret123", "admin")
     db = core.load()
     nour_cert = db["users"]["u7"]["cert"]
@@ -112,7 +103,7 @@ def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
     assert "Commencer le cours pour avoir votre certificat" in home_html
 
     # Learner RBAC: cannot access global admin CSV or another learner's JSON
-    _login(client, "amine@example.com", "demo1234")
+    _login(client, "amine@example.com", "secret123")
     u0_html = client.get("/u/u0").get_data(as_text=True)
     assert "Commencer le cours pour avoir votre certificat" in u0_html
     assert "Vérifier un certificat" not in u0_html
@@ -122,13 +113,13 @@ def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
     assert client.get("/admin/bilan-global.csv").status_code == 403
 
     # Certified learner Nour sees download label
-    _login(client, "nour@example.com", "demo1234")
+    _login(client, "nour@example.com", "secret123")
     u7_html = client.get("/u/u7").get_data(as_text=True)
     assert "Télécharger le certificat (PDF)" in u7_html
     assert nour_cert in u7_html
 
     # SymPy interactive lab (with CSRF)
-    _login(client, "amine@example.com", "demo1234")
+    _login(client, "amine@example.com", "secret123")
     token = _csrf(client)
     sym_res = client.post("/u/u0/sympy", data={"csrf": token, "expr": "x*exp(x)", "op": "diff"})
     assert sym_res.status_code == 200
@@ -159,7 +150,7 @@ def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
 
     # Regression check: no internal/infrastructure jargon in rendered HTML
     forbidden = ("PostgreSQL", "Supabase", "SMTP", ".env", "data.json", "outbox/", ".eml", "SymPy")
-    _login(client, "amine@example.com", "demo1234")
+    _login(client, "amine@example.com", "secret123")
     pages = {
         "/": app.test_client().get("/").get_data(as_text=True),
         "/u/u0": client.get("/u/u0").get_data(as_text=True),

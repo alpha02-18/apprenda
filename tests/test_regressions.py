@@ -15,11 +15,13 @@ def _login(client, email, password="secret123"):
     return client.post("/login", data={"csrf": token, "email": email, "password": password})
 
 
-def test_seed_demo_creates_all_ten_users(isolate_runtime):
-    core.seed_demo()
-    users = core.load()["users"]
-    assert len(users) == 10
-    assert {f"u{i}" for i in range(10)} == set(users.keys())
+def test_init_app_data_does_not_seed_demo_accounts(isolate_runtime):
+    assert not hasattr(core, "seed_demo")
+    core.init_app_data()
+    db = core.load()
+    assert core.learners(db) == {}
+    admins = [u for u in db["users"].values() if u.get("role") == "admin"]
+    assert len(admins) == 1
 
 
 def test_add_user_validates_name_and_email(isolate_runtime):

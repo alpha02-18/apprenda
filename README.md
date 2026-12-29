@@ -58,7 +58,7 @@ Copy `.env.example` to `.env` and fill in your values (never commit `.env`):
 python app.py
 ```
 
-Open `http://127.0.0.1:5000`. On first run, `core.init_app_data()` creates the PostgreSQL schema (`users`, `attempts`, `module_certificates`, `module_locks`), seeds demo learners (`amine@example.com` / `demo1234`), and creates the admin account (`admin@example.com`, password printed once unless `ADMIN_PASSWORD` is set).
+Open `http://127.0.0.1:5000`. On first run, `core.init_app_data()` creates the PostgreSQL schema (`users`, `attempts`, `module_certificates`, `module_locks`) and ensures an initial admin account exists (`ADMIN_EMAIL` / `admin@example.com`, password printed once unless `ADMIN_PASSWORD` is set). No demo learner accounts are seeded.
 
 ## Tests
 
@@ -72,4 +72,5 @@ python -m pytest -v
 
 - Keep `.env`, `secret.key`, `mail.key`, `smtp.json`, `data.json`, and `outbox/` out of Git.
 - If secrets or runtime files were previously committed in Git history, untrack them with `git rm --cached` and rotate `SECRET_KEY`, database password, and Gmail App Password.
-- Before public deployment: remove demo accounts, enable HTTPS (`COOKIE_SECURE=1`), add login rate limiting, and serve behind a production WSGI server.
+- Login attempt rate limiting is enabled (5 failed attempts per account/IP, 10 per email, 20 per IP within 15 minutes).
+- Before public deployment: enable HTTPS (`COOKIE_SECURE=1`), use a shared rate-limit store if running multiple workers, and serve behind a production WSGI server.
