@@ -108,7 +108,7 @@ def render(name, titles, ident, issued_date=None):
     ]:
         c.line(sx - 85, 108, sx + 85, 108)
         text(92, label, "Helvetica", 10, GREY, x=sx)
-    text(78, "ENSET Mohammedia — Plateforme Python", "Helvetica", 8.5, SLATE, x=W - 230)
+    text(78, "ENSET Mohammedia — Formation Python", "Helvetica", 8.5, SLATE, x=W - 230)
 
     text(48, f"Identifiant unique : {safe_ident}", "Helvetica", 9, GREY)
     c.save()

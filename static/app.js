@@ -169,6 +169,9 @@
     const previewDesc = document.getElementById("cert-preview-desc");
     const previewId = document.getElementById("cert-preview-id");
     const downloadBtn = document.getElementById("cert-download-btn");
+    const btnLabel = document.getElementById("cert-btn-label");
+    const iconDl = document.getElementById("cert-btn-icon-dl");
+    const iconGo = document.getElementById("cert-btn-icon-go");
     const noteEl = document.getElementById("cert-status-note");
 
     if (!nameInput || !previewName) return;
@@ -200,11 +203,17 @@
               downloadBtn.setAttribute("href", href);
               downloadBtn.setAttribute("aria-disabled", "false");
               downloadBtn.classList.remove("is-locked");
+              if (btnLabel) btnLabel.textContent = "Télécharger le certificat (PDF)";
+              if (iconDl) iconDl.removeAttribute("hidden");
+              if (iconGo) iconGo.setAttribute("hidden", "");
               if (noteEl) noteEl.textContent = "Certificat officiel prêt au téléchargement.";
             } else if (href && locked) {
               downloadBtn.setAttribute("href", href);
               downloadBtn.setAttribute("aria-disabled", "false");
               downloadBtn.classList.add("is-locked");
+              if (btnLabel) btnLabel.textContent = "Commencer le cours pour avoir votre certificat";
+              if (iconDl) iconDl.setAttribute("hidden", "");
+              if (iconGo) iconGo.removeAttribute("hidden");
               if (noteEl) {
                 noteEl.textContent =
                   opt.dataset.note ||
@@ -265,9 +274,273 @@
     update();
   }
 
+  // ==================== Looping Hero IDE Animation ====================
+  function initCodeWindowAnimation() {
+    const win = document.getElementById("hero-code-window");
+    const codeEl = document.getElementById("hero-code-content");
+    const termEl = document.getElementById("hero-term-content");
+    const statusEl = document.getElementById("hero-code-status");
+    const statusText = statusEl ? statusEl.querySelector(".code-status-text") : null;
+    if (!win || !codeEl || !termEl) return;
+
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+
+    const lines = [
+      [{ cls: "tok-c", text: "# Formation Python - ENSET Mohammedia" }],
+      [],
+      [
+        { cls: "tok-k", text: "def " },
+        { cls: "tok-f", text: "bienvenue" },
+        { cls: "tok-p", text: "(nom):" },
+      ],
+      [
+        { cls: "", text: "    " },
+        { cls: "tok-b", text: "print" },
+        { cls: "tok-p", text: "(" },
+        { cls: "tok-s", text: 'f"Bonjour ' },
+        { cls: "tok-p", text: "{nom}" },
+        { cls: "tok-s", text: ' !"' },
+        { cls: "tok-p", text: ")" },
+      ],
+      [
+        { cls: "", text: "    " },
+        { cls: "tok-b", text: "print" },
+        { cls: "tok-p", text: "(" },
+        { cls: "tok-s", text: '"Bienvenue dans votre formation Python."' },
+        { cls: "tok-p", text: ")" },
+      ],
+      [],
+      [
+        { cls: "tok-f", text: "bienvenue" },
+        { cls: "tok-p", text: "(" },
+        { cls: "tok-s", text: '"Étudiant ENSET"' },
+        { cls: "tok-p", text: ")" },
+      ],
+    ];
+
+    const cmdText = "python main.py";
+    const outLines = [
+      "> Bonjour Étudiant ENSET !",
+      "> Bienvenue dans votre formation Python.",
+    ];
+
+    let timer = null;
+    let isVisible = true;
+    let isRunning = false;
+    let runToken = 0;
+
+    function setStatus(state, label) {
+      if (!statusEl) return;
+      statusEl.classList.remove("is-typing", "is-running", "is-done");
+      if (state) statusEl.classList.add(state);
+      if (statusText) statusText.textContent = label;
+    }
+
+    function clearTimer() {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+
+    function wait(ms, token, fn) {
+      clearTimer();
+      timer = setTimeout(function () {
+        timer = null;
+        if (token !== runToken) return;
+        if (document.hidden || !isVisible) {
+          isRunning = false;
+          return;
+        }
+        fn();
+      }, ms);
+    }
+
+    function makeCaret(cls) {
+      const caret = document.createElement("span");
+      caret.className = cls;
+      caret.setAttribute("aria-hidden", "true");
+      return caret;
+    }
+
+    function renderIdleTerminal(withCaret) {
+      termEl.textContent = "";
+      const prompt = document.createElement("span");
+      prompt.className = "term-prompt";
+      prompt.textContent = "$ ";
+      termEl.appendChild(prompt);
+      if (withCaret) termEl.appendChild(makeCaret("term-caret"));
+    }
+
+    function startCycle() {
+      runToken += 1;
+      const token = runToken;
+      isRunning = true;
+
+      codeEl.classList.remove("code-fading");
+      termEl.classList.remove("code-fading");
+      codeEl.textContent = "";
+      renderIdleTerminal(false);
+      setStatus("is-typing", "Édition...");
+
+      let lineIdx = 0;
+      let tokIdx = 0;
+      let charIdx = 0;
+      let curSpan = null;
+      const caret = makeCaret("code-caret");
+      codeEl.appendChild(caret);
+
+      function stepCode() {
+        if (lineIdx >= lines.length) {
+          wait(380, token, function () {
+            caret.remove();
+            stepCommand(0);
+          });
+          return;
+        }
+
+        const toks = lines[lineIdx];
+        if (!toks.length) {
+          codeEl.insertBefore(document.createTextNode("\n"), caret);
+          lineIdx += 1;
+          tokIdx = 0;
+          charIdx = 0;
+          curSpan = null;
+          wait(90, token, stepCode);
+          return;
+        }
+
+        const tok = toks[tokIdx];
+        if (!curSpan) {
+          if (tok.cls) {
+            curSpan = document.createElement("span");
+            curSpan.className = tok.cls;
+            codeEl.insertBefore(curSpan, caret);
+          } else {
+            curSpan = document.createTextNode("");
+            codeEl.insertBefore(curSpan, caret);
+          }
+        }
+
+        const ch = tok.text.charAt(charIdx);
+        if (curSpan.nodeType === 3) {
+          curSpan.nodeValue += ch;
+        } else {
+          curSpan.textContent += ch;
+        }
+        charIdx += 1;
+
+        if (charIdx >= tok.text.length) {
+          tokIdx += 1;
+          charIdx = 0;
+          curSpan = null;
+          if (tokIdx >= toks.length) {
+            lineIdx += 1;
+            tokIdx = 0;
+            if (lineIdx < lines.length) {
+              codeEl.insertBefore(document.createTextNode("\n"), caret);
+            }
+            wait(110, token, stepCode);
+            return;
+          }
+        }
+
+        wait(ch === " " ? 14 : 24, token, stepCode);
+      }
+
+      function stepCommand(idx) {
+        if (idx === 0) {
+          setStatus("is-running", "Exécution...");
+          termEl.textContent = "";
+          const prompt = document.createElement("span");
+          prompt.className = "term-prompt";
+          prompt.textContent = "$ ";
+          termEl.appendChild(prompt);
+          termEl.appendChild(makeCaret("term-caret"));
+        }
+        const prompt = termEl.querySelector(".term-prompt");
+        if (idx < cmdText.length) {
+          prompt.textContent += cmdText.charAt(idx);
+          wait(38, token, function () { stepCommand(idx + 1); });
+          return;
+        }
+        wait(280, token, function () { stepOutput(0); });
+      }
+
+      function stepOutput(idx) {
+        const oldCaret = termEl.querySelector(".term-caret");
+        if (oldCaret) oldCaret.remove();
+
+        if (idx < outLines.length) {
+          termEl.appendChild(document.createTextNode("\n"));
+          const line = document.createElement("span");
+          line.className = "term-out term-line-enter";
+          line.textContent = outLines[idx];
+          termEl.appendChild(line);
+          wait(idx === 0 ? 240 : 180, token, function () { stepOutput(idx + 1); });
+          return;
+        }
+
+        setStatus("is-done", "Terminé ✓");
+        termEl.appendChild(document.createTextNode("\n"));
+        const idlePrompt = document.createElement("span");
+        idlePrompt.className = "term-prompt";
+        idlePrompt.textContent = "$ ";
+        termEl.appendChild(idlePrompt);
+        termEl.appendChild(makeCaret("term-caret"));
+
+        wait(2900, token, function () {
+          codeEl.classList.add("code-fading");
+          termEl.classList.add("code-fading");
+          wait(300, token, startCycle);
+        });
+      }
+
+      wait(260, token, stepCode);
+    }
+
+    function maybeResume() {
+      if (!document.hidden && isVisible && !isRunning) {
+        startCycle();
+      }
+    }
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        clearTimer();
+        isRunning = false;
+      } else {
+        maybeResume();
+      }
+    });
+
+    if ("IntersectionObserver" in window) {
+      const obs = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (entry) {
+            isVisible = entry.isIntersecting;
+            if (!isVisible) {
+              clearTimer();
+              isRunning = false;
+            } else {
+              maybeResume();
+            }
+          });
+        },
+        { threshold: 0.1 }
+      );
+      obs.observe(win);
+    }
+
+    startCycle();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     syncThemeSwitch();
     initCertificatePreview();
+    initCodeWindowAnimation();
     initScrollSpy();
     initQuizCounter();
   });

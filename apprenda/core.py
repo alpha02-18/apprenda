@@ -609,35 +609,6 @@ def send_test_email(recipient=None):
     return True, target
 
 
-def verify_certificate(cert_id, db=None):
-    """Verify a unique CERT-... identifier without exposing private emails or hashes."""
-    needle = (cert_id or "").strip().upper()
-    if not needle:
-        return None
-    data = db if db is not None else load()
-    for u in data.get("users", {}).values():
-        if (u.get("cert") or "").upper() == needle:
-            return {
-                "valid": True,
-                "cert_id": u["cert"],
-                "holder": u["name"],
-                "scope": f"Parcours complet ({len(MODULES)} modules)",
-                "modules": [m["title"] for m in MODULES.values()],
-                "issued_date": _issued_date(u) or "—",
-            }
-        for mid, cid in (u.get("module_certs") or {}).items():
-            if (cid or "").upper() == needle and mid in MODULES:
-                return {
-                    "valid": True,
-                    "cert_id": cid,
-                    "holder": u["name"],
-                    "scope": f"Module : {MODULES[mid]['title']}",
-                    "modules": [MODULES[mid]["title"]],
-                    "issued_date": _issued_date(u, mid) or "—",
-                }
-    return None
-
-
 def report_csv(user):
     out = io.StringIO()
     w = csv.writer(out, delimiter=";")

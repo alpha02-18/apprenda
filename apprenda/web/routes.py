@@ -16,7 +16,7 @@ from apprenda.web.design import (
 AUTH = HEAD + """<main class="page-main page-auth">
   <div class="auth-card">
     <div class="auth-header">
-      <div style="display:flex;justify-content:center">""" + BRAND_LOGO_SVG + """</div>
+      <div class="auth-logo">{% if logo %}<img class="brand-logo-img brand-logo-light" src="{{logo_light}}" alt="ENSET Mohammedia"><img class="brand-logo-img brand-logo-dark" src="{{logo_dark}}" alt="ENSET Mohammedia">{% else %}""" + BRAND_LOGO_SVG + """{% endif %}</div>
       <h1>{{'Créer un compte' if register else 'Connexion'}}</h1>
       <p>{{'Rejoignez la plateforme de formation Python ENSET Mohammedia.' if register else 'Accédez à vos cours, quiz et certificats officiels.'}}</p>
     </div>
@@ -264,40 +264,6 @@ GMAIL = HEAD + """<main class="page-main page-narrow" style="max-width:740px">
   </div>
 </main>""" + FOOT
 
-VERIFY_PAGE = HEAD + """<main class="page-main page-narrow" style="max-width:600px">
-  <a class="back-link" href="{{'/app' if g.me else '/'}}">← Retour à l'accueil</a>
-  <div class="page-hero">
-    <span class="badge badge-bases">Authenticité ENSET</span>
-    <h1>Vérifier un certificat</h1>
-    <p>Saisissez l'identifiant unique figurant sur le certificat PDF (ex. <code>CERT-...</code>).</p>
-  </div>
-  <div class="panel-card" style="margin-bottom:18px">
-    <form method="get" action="/verifier">
-      <div class="field">
-        <label for="verify-id">Identifiant unique du certificat</label>
-        <input class="input" id="verify-id" name="id" value="{{cert_id}}" placeholder="CERT-..." required>
-      </div>
-      <button type="submit" class="btn btn-block">Vérifier l'authenticité</button>
-    </form>
-  </div>
-  {% if cert_id %}
-    {% if result %}
-    <div class="panel-card" style="border-left:5px solid var(--ok)">
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-        <span class="badge badge-ok">Certificat authentique</span>
-        <small style="font-family:Consolas,monospace;color:var(--mute)">{{result.cert_id}}</small>
-      </div>
-      <h3 style="margin-bottom:8px">{{result.holder}}</h3>
-      <p style="margin:0 0 6px;color:var(--ink-2)"><strong>Parcours :</strong> {{result.scope}}</p>
-      <p style="margin:0 0 6px;color:var(--ink-2)"><strong>Modules validés :</strong> {{result.modules|join(' • ')}}</p>
-      <p style="margin:0;color:var(--ink-2)"><strong>Date d'émission :</strong> {{result.issued_date}}</p>
-    </div>
-    {% else %}
-    <div class="alert alert-err" role="alert"><span>Introuvable : aucun certificat officiel ne correspond à l'identifiant <strong>{{cert_id}}</strong>.</span></div>
-    {% endif %}
-  {% endif %}
-</main>""" + FOOT
-
 SYMPY_PAGE = HEAD + """<main class="page-main page-narrow" style="max-width:740px">
   <a class="back-link" href="/u/{{uid}}">← Retour au tableau de bord</a>
   <div class="page-hero">
@@ -480,7 +446,7 @@ def register_routes(app):
             return
         g.db = core.load()
         g.me = g.db["users"].get(session.get("uid"))
-        if request.endpoint in ("signin", "register", "home", "verify_cert"):
+        if request.endpoint in ("signin", "register", "home"):
             return
         if not g.me:
             return redirect(url_for("signin"))
@@ -531,17 +497,6 @@ def register_routes(app):
     def logout():
         session.clear()
         return redirect("/login")
-
-    @app.get("/verifier")
-    def verify_cert():
-        cert_id = (request.args.get("id") or "").strip()
-        result = core.verify_certificate(cert_id, db=g.db) if cert_id else None
-        return render_template_string(
-            VERIFY_PAGE,
-            cert_id=cert_id,
-            result=result,
-            active_nav="certificat",
-        )
 
     @app.route("/u/<uid>/sympy", methods=["GET", "POST"])
     def sympy_lab(uid):
