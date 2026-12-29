@@ -75,12 +75,22 @@ def _valid_email(email):
     )
 
 
+_USER_LOCK = threading.RLock()
+
+
+def _name_key(name):
+    return " ".join(_fold(name).split())
+
+
 def check_new_user(name, email, password=None, db=None):
     db = db if db is not None else load()
-    clean_name = (name or "").strip()
+    clean_name = " ".join((name or "").split())
     clean_email = (email or "").strip().lower()
     if not clean_name:
         raise ValueError("Le nom est obligatoire.")
+    name_k = _name_key(clean_name)
+    if any(_name_key(u.get("name")) == name_k for u in db["users"].values()):
+        raise ValueError("Ce nom est déjà utilisé.")
     if not _valid_email(clean_email):
         raise ValueError("Adresse e-mail invalide.")
     if any(u["email"] == clean_email for u in db["users"].values()):
@@ -91,20 +101,21 @@ def check_new_user(name, email, password=None, db=None):
 
 
 def add_user(uid, name, email, password=None, role="user", password_hash=None):
-    db = load()
-    clean_name, clean_email, password = check_new_user(name, email, password, db)
-    rec = {
-        "name": clean_name,
-        "email": clean_email,
-        "role": role,
-        "attempts": [],
-        "password": password_hash or (hashed(password) if password else None),
-    }
-    if database.using_postgres(DB):
-        database.insert_user(uid, rec, DB)
-    else:
-        db["users"][uid] = rec
-        save(db)
+    with _USER_LOCK:
+        db = load()
+        clean_name, clean_email, password = check_new_user(name, email, password, db)
+        rec = {
+            "name": clean_name,
+            "email": clean_email,
+            "role": role,
+            "attempts": [],
+            "password": password_hash or (hashed(password) if password else None),
+        }
+        if database.using_postgres(DB):
+            database.insert_user(uid, rec, DB)
+        else:
+            db["users"][uid] = rec
+            save(db)
 
 
 def set_password(uid, password):
@@ -256,7 +267,11 @@ def ensure_accounts():
             return
         pwd = os.getenv("ADMIN_PASSWORD") or secrets.token_urlsafe(9)
         uid = "admin" if "admin" not in db["users"] else f"admin-{uuid.uuid4().hex[:8]}"
-        add_user(uid, "Administrateur", admin_email, pwd, "admin")
+        admin_name = "Administrateur"
+        existing_names = {_name_key(u.get("name")) for u in db["users"].values()}
+        while _name_key(admin_name) in existing_names:
+            admin_name = f"Administrateur {uuid.uuid4().hex[:4]}"
+        add_user(uid, admin_name, admin_email, pwd, "admin")
         print(f"\nCompte admin : {admin_email} / {pwd}\nNotez ce mot de passe, il ne sera plus affiché.\n")
 
 
