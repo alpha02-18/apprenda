@@ -537,11 +537,149 @@
     startCycle();
   }
 
+  // ==================== Admin Performance Area Chart ====================
+  function initAdminCharts() {
+    const card = document.getElementById("admin-perf-chart");
+    const svg = document.getElementById("admin-perf-svg");
+    if (!card || !svg) return;
+
+    let timeline;
+    try {
+      timeline = JSON.parse(card.getAttribute("data-timeline") || "{}");
+    } catch (e) {
+      return;
+    }
+
+    const subtitleEl = document.getElementById("admin-chart-subtitle");
+    const tabs = card.querySelectorAll(".admin-period-btn");
+    const ns = "http://www.w3.org/2000/svg";
+
+    function el(tag, attrs, text) {
+      const node = document.createElementNS(ns, tag);
+      if (attrs) {
+        Object.keys(attrs).forEach(function (k) {
+          node.setAttribute(k, String(attrs[k]));
+        });
+      }
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function render(periodKey) {
+      const series = timeline[periodKey] || timeline["6m"];
+      if (!series || !series.points || !series.points.length) return;
+      if (subtitleEl && series.subtitle) subtitleEl.textContent = series.subtitle;
+
+      const pts = series.points;
+      const W = 600, H = 220;
+      const padL = 44, padR = 26, padT = 26, padB = 30;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+      const defs = el("defs");
+      const grad = el("linearGradient", { id: "adminAreaGrad", x1: "0", y1: "0", x2: "0", y2: "1" });
+      grad.appendChild(el("stop", { offset: "0%", "stop-color": "#3b82f6", "stop-opacity": "0.34" }));
+      grad.appendChild(el("stop", { offset: "100%", "stop-color": "#3b82f6", "stop-opacity": "0.0" }));
+      defs.appendChild(grad);
+      svg.appendChild(defs);
+
+      // Horizontal grid lines + Y-axis labels
+      [0, 25, 50, 75, 100].forEach(function (v) {
+        const y = padT + plotH * (1 - v / 100);
+        svg.appendChild(el("line", {
+          x1: padL, y1: y, x2: W - padR, y2: y,
+          class: "admin-chart-grid",
+        }));
+        svg.appendChild(el("text", {
+          x: padL - 10, y: y + 4,
+          "text-anchor": "end",
+          class: "admin-chart-axis",
+        }, v + "%"));
+      });
+
+      const coords = pts.map(function (p, i) {
+        const ratio = pts.length > 1 ? i / (pts.length - 1) : 0.5;
+        const val = Math.max(0, Math.min(100, Number(p.value) || 0));
+        return {
+          x: padL + ratio * plotW,
+          y: padT + plotH * (1 - val / 100),
+          label: p.label || "",
+          value: val,
+        };
+      });
+
+      // Smooth cubic bezier path
+      let lineD = "M " + coords[0].x.toFixed(1) + " " + coords[0].y.toFixed(1);
+      for (let i = 0; i < coords.length - 1; i++) {
+        const p0 = coords[i];
+        const p1 = coords[i + 1];
+        const cx = ((p0.x + p1.x) / 2).toFixed(1);
+        lineD += " C " + cx + " " + p0.y.toFixed(1) + ", " + cx + " " + p1.y.toFixed(1) + ", " + p1.x.toFixed(1) + " " + p1.y.toFixed(1);
+      }
+
+      const last = coords[coords.length - 1];
+      const baseY = (padT + plotH).toFixed(1);
+      const areaD = lineD + " L " + last.x.toFixed(1) + " " + baseY + " L " + coords[0].x.toFixed(1) + " " + baseY + " Z";
+
+      svg.appendChild(el("path", { d: areaD, fill: "url(#adminAreaGrad)" }));
+      svg.appendChild(el("path", { d: lineD, fill: "none", stroke: "#3b82f6", "stroke-width": "2.6", "stroke-linecap": "round" }));
+
+      // Points and X-axis labels
+      coords.forEach(function (c, idx) {
+        const isLast = idx === coords.length - 1;
+        if (isLast) {
+          svg.appendChild(el("circle", { cx: c.x, cy: c.y, r: "8", fill: "#3b82f6", opacity: "0.22" }));
+        }
+        svg.appendChild(el("circle", {
+          cx: c.x, cy: c.y, r: isLast ? "4.5" : "3.5",
+          fill: "#60a5fa", stroke: "#1d4ed8", "stroke-width": "1.5",
+        }));
+        svg.appendChild(el("text", {
+          x: c.x, y: H - 8,
+          "text-anchor": "middle",
+          class: "admin-chart-axis",
+        }, c.label));
+      });
+
+      // Floating pill badge above last data point
+      const pillText = last.value.toFixed(1).replace(/\.0$/, "") + "%";
+      const pillW = Math.max(46, pillText.length * 7.5 + 16);
+      const pillH = 22;
+      const pillX = Math.min(W - pillW - 4, Math.max(padL, last.x - pillW / 2));
+      const pillY = Math.max(4, last.y - pillH - 11);
+      svg.appendChild(el("rect", {
+        x: pillX, y: pillY, width: pillW, height: pillH, rx: "7",
+        class: "admin-chart-pill-bg",
+      }));
+      svg.appendChild(el("text", {
+        x: pillX + pillW / 2, y: pillY + 14.5,
+        "text-anchor": "middle",
+        class: "admin-chart-pill-text",
+      }, pillText));
+    }
+
+    tabs.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        tabs.forEach(function (b) {
+          const active = b === btn;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        render(btn.getAttribute("data-period") || "6m");
+      });
+    });
+
+    render("6m");
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     syncThemeSwitch();
     initCertificatePreview();
     initCodeWindowAnimation();
     initScrollSpy();
     initQuizCounter();
+    initAdminCharts();
   });
 })();

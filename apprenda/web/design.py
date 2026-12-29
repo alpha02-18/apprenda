@@ -345,7 +345,7 @@ HEAD = """<!doctype html>
           {% if g.me %}
           <div class="popover-head"><span>{{g.me.name}}</span><span class="badge {{'badge-av' if g.me.role == 'admin' else 'badge-bases'}}">{{'Admin' if g.me.role == 'admin' else 'Apprenant'}}</span></div>
           <div style="font-size:12px;color:var(--mute);margin:0 0 8px;padding:0 10px;word-break:break-all">{{g.me.email}}</div>
-          <a class="popover-item" href="/app">Tableau de bord</a>
+          <a class="popover-item" href="/app">Mon espace</a>
           {% if g.me.role == 'admin' %}<a class="popover-item" href="/admin/gmail">Messagerie</a>{% endif %}
           <form method="post" action="/logout">""" + CSRF + """<button type="submit" class="popover-item danger">Déconnexion</button></form>
           {% else %}
@@ -461,7 +461,7 @@ FOOT = """<footer class="site-footer" id="apropos">
 
 PAGE = HEAD + """<main class="page-main">
 {% if quiz %}
-  <a class="back-link" href="/u/{{uid}}">← Retour au tableau de bord</a>
+  <a class="back-link" href="/u/{{uid}}">← Retour à l'espace</a>
   <div class="page-hero">
     <span class="badge badge-bases">Évaluation · Session {{quiz.seed}}</span>
     <h1>{{modules[quiz.module].title}}</h1>

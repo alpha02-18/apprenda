@@ -93,13 +93,18 @@ FORGOT = HEAD + """<main class="page-main page-auth">
 </main>""" + FOOT
 
 ADMIN = HEAD + """<main class="page-main page-admin">
-  <div class="page-hero" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px">
-    <div>
-      <span class="badge badge-bases">Administration</span>
-      <h1>Tableau de bord administrateur</h1>
-      <p>Suivi des résultats, gestion des évaluations, attestations et comptes apprenants.</p>
+  <div class="admin-hero-bar">
+    <div class="admin-hero-copy">
+      <span class="admin-eyebrow">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 12h3l2-6 4 12 3-8 2 2h6"></path>
+        </svg>
+        Espace
+      </span>
+      <h1>Espace Administrateur</h1>
+      <p>Voici un aperçu rapide de l'activité sur votre plateforme.</p>
     </div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px">
+    <div class="admin-hero-actions">
       <a class="btn btn-alt" href="/admin/bilan-global.csv">Exporter le bilan global</a>
       <a class="btn" href="/admin/gmail">Messagerie ({{'Activée' if gmail_connected else 'À configurer'}})</a>
     </div>
@@ -108,12 +113,129 @@ ADMIN = HEAD + """<main class="page-main page-admin">
   {% if error %}<div class="alert alert-err" role="alert"><span>{{error}}</span></div>{% endif %}
   {% if message %}<div class="alert alert-ok" role="status"><span>{{message}}</span></div>{% endif %}
 
-  <div class="admin-stats">
-    <div class="stat-card"><small>Apprenants</small><strong>{{stats.total_learners}}</strong></div>
-    <div class="stat-card"><small>Taux de réussite</small><strong>{{stats.pass_rate}} %</strong></div>
-    <div class="stat-card"><small>Score moyen</small><strong>{{stats.avg_score}} %</strong></div>
-    <div class="stat-card"><small>Certificats finaux</small><strong>{{stats.certified_count}}</strong></div>
-    <div class="stat-card"><small>E-mails en attente</small><strong>{{outbox_count}}</strong></div>
+  <div class="admin-kpi-strip" role="region" aria-label="Indicateurs clés">
+    <div class="admin-kpi-item">
+      <span class="admin-kpi-icon kpi-blue" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+      </span>
+      <div class="admin-kpi-body">
+        <strong>{{stats.total_learners}}</strong>
+        <div class="admin-kpi-meta"><span>Apprenants</span><em class="kpi-trend">↑ {{stats.total_attempts}} essais</em></div>
+      </div>
+    </div>
+
+    <div class="admin-kpi-item">
+      <span class="admin-kpi-icon kpi-purple" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"/></svg>
+      </span>
+      <div class="admin-kpi-body">
+        <strong>{{stats.pass_rate}}%</strong>
+        <div class="admin-kpi-meta"><span>Taux de réussite</span><em class="kpi-trend">↑ {{stats.completed_attempts}} terminés</em></div>
+      </div>
+    </div>
+
+    <div class="admin-kpi-item">
+      <span class="admin-kpi-icon kpi-green" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+      </span>
+      <div class="admin-kpi-body">
+        <strong>{{stats.avg_score}}%</strong>
+        <div class="admin-kpi-meta"><span>Score moyen</span><em class="kpi-trend">↑ {{stats.certified_rate}}% cert.</em></div>
+      </div>
+    </div>
+
+    <div class="admin-kpi-item">
+      <span class="admin-kpi-icon kpi-amber" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2zm-5 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+      </span>
+      <div class="admin-kpi-body">
+        <strong>{{stats.certified_count}}</strong>
+        <div class="admin-kpi-meta"><span>Certificats délivrés</span><em class="kpi-trend">{{outbox_count}} en attente</em></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="admin-bento-grid">
+    <div class="panel-card admin-chart-card" id="admin-perf-chart" data-timeline='{{stats.timeline | tojson}}'>
+      <div class="admin-chart-head">
+        <div class="admin-chart-title-wrap">
+          <span class="admin-chart-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+              <polyline points="16 7 22 7 22 13"></polyline>
+            </svg>
+          </span>
+          <div>
+            <h3>Évolution des performances</h3>
+            <p id="admin-chart-subtitle">{{stats.timeline['6m'].subtitle}}</p>
+          </div>
+        </div>
+        <div class="admin-period-tabs" role="tablist" aria-label="Période">
+          <button type="button" class="admin-period-btn active" data-period="6m" aria-selected="true">6 mois</button>
+          <button type="button" class="admin-period-btn" data-period="1y" aria-selected="false">1 an</button>
+          <button type="button" class="admin-period-btn" data-period="all" aria-selected="false">Tout</button>
+        </div>
+      </div>
+      <div class="admin-chart-stage">
+        <svg id="admin-perf-svg" viewBox="0 0 600 220" preserveAspectRatio="none" aria-label="Graphique d'évolution des performances"></svg>
+      </div>
+    </div>
+
+    <div class="panel-card admin-donut-card">
+      <div class="admin-donut-wrap">
+        <svg class="admin-donut-svg" viewBox="0 0 140 140" aria-label="Performance moyenne {{stats.avg_score}} %">
+          <circle class="admin-donut-track" cx="70" cy="70" r="54" fill="none" stroke-width="14"></circle>
+          {% for seg in stats.donut_segments %}
+          <circle cx="70" cy="70" r="54" fill="none" stroke="{{seg.color}}" stroke-width="14" stroke-linecap="round"
+                  stroke-dasharray="{{seg.dash}}" stroke-dashoffset="{{seg.offset}}" transform="rotate(-90 70 70)"></circle>
+          {% endfor %}
+        </svg>
+        <div class="admin-donut-center">
+          <strong>{{stats.avg_score}}%</strong>
+          <span>Performance<br>moyenne</span>
+        </div>
+      </div>
+      <ul class="admin-donut-legend">
+        {% for seg in stats.donut_segments %}
+        <li>
+          <span class="admin-legend-name"><i style="background:{{seg.color}}"></i>{{seg.title}}</span>
+          <strong>{{seg.avg_score}}%</strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  <div class="panel-card admin-activity-card">
+    <div class="admin-activity-head">
+      <div class="admin-activity-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polyline points="12 6 12 12 16 14"></polyline>
+        </svg>
+        <h3>Activité récente</h3>
+      </div>
+      <a class="admin-activity-more" href="#apprenants">Voir plus →</a>
+    </div>
+    <ul class="admin-activity-list">
+      {% for ev in stats.recent_activity %}
+      <li class="admin-activity-row">
+        <span class="admin-activity-dot {{'dot-cert' if ev.kind == 'cert' else 'dot-quiz' if ev.kind == 'quiz' else 'dot-user'}}" aria-hidden="true">
+          {% if ev.kind == 'cert' %}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          {% elif ev.kind == 'quiz' %}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"></path></svg>
+          {% else %}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><line x1="19" y1="8" x2="19" y2="14"></line><line x1="22" y1="11" x2="16" y2="11"></line></svg>
+          {% endif %}
+        </span>
+        <span class="admin-activity-text">{{ev.title}}</span>
+        <span class="admin-activity-time">{{ev.date}}</span>
+      </li>
+      {% else %}
+      <li class="admin-activity-row"><span class="admin-activity-text" style="color:var(--mute)">Aucune activité enregistrée pour le moment.</span></li>
+      {% endfor %}
+    </ul>
   </div>
 
   <section class="section-block" style="margin-top:0">
@@ -177,7 +299,7 @@ ADMIN = HEAD + """<main class="page-main page-admin">
     </div>
   </section>
 
-  <section class="section-block">
+  <section class="section-block" id="apprenants">
     <div class="section-heading">
       <h2>Apprenants</h2>
       <p>Progression individuelle, moyennes, certificats et exports</p>
@@ -313,7 +435,7 @@ GMAIL = HEAD + """<main class="page-main page-narrow" style="max-width:740px">
 </main>""" + FOOT
 
 SYMPY_PAGE = HEAD + """<main class="page-main page-narrow" style="max-width:740px">
-  <a class="back-link" href="/u/{{uid}}">← Retour au tableau de bord</a>
+  <a class="back-link" href="/u/{{uid}}">← Retour à l'espace</a>
   <div class="page-hero">
     <span class="badge badge-av">Calcul formel</span>
     <h1>Atelier de calcul formel</h1>

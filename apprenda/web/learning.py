@@ -23,7 +23,7 @@ WHY = {
 }
 
 LESSON = """<main class="page-main page-narrow">
-  <a class="back-link" href="/u/{{uid}}">← Retour au tableau de bord</a>
+  <a class="back-link" href="/u/{{uid}}">← Retour à l'espace</a>
   <div class="page-hero">
     <span class="badge badge-bases">Cours du module</span>
     <h1>{{title}}</h1>
@@ -56,7 +56,7 @@ LESSON = """<main class="page-main page-narrow">
 </main>"""
 
 REVIEW = """<main class="page-main page-narrow">
-  <a class="back-link" href="/u/{{uid}}">← Retour au tableau de bord</a>
+  <a class="back-link" href="/u/{{uid}}">← Retour à l'espace</a>
   <div class="page-hero">
     <span class="badge {{'badge-ok' if a.passed else 'badge-warn'}}">{{'Module validé' if a.passed else 'Tentative enregistrée'}}</span>
     <h1>{{a.score}} % — {{'Module réussi, bravo !' if a.passed else 'Encore un effort !'}}</h1>
