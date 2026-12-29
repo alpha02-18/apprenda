@@ -166,7 +166,7 @@ def build_cert_context(user=None, uid=None):
             "value": mid,
             "label": f"Module : {mod['title']} - ENSET Mohammedia",
             "subtitle": mod["title"].upper(),
-            "desc": f"Pour avoir validé avec succès le module « {mod['title']} » sur la plateforme Python ENSET Mohammedia.",
+            "desc": f"Pour avoir validé avec succès le module « {mod['title']} » à l'ENSET Mohammedia.",
             "cert_id": cert_id,
             "href": href,
             "locked": "0" if unlocked else "1",
@@ -252,7 +252,7 @@ HEAD = """<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>ENSET Mohammedia · Plateforme Python</title>
+  <title>ENSET Mohammedia · Formation Python</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -273,10 +273,8 @@ HEAD = """<!doctype html>
 {% set cur = active_nav if active_nav is defined else 'programme' %}
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="{{base}}" aria-label="ENSET Mohammedia - Plateforme Python">
-      {% if logo %}<img src="/static/logo.png" alt="ENSET Mohammedia">{% else %}""" + BRAND_LOGO_SVG + """{% endif %}
-      <span class="brand-sep"></span>
-      <span class="brand-text"><span>PLATEFORME</span><span>PYTHON</span></span>
+    <a class="brand" href="{{base}}" aria-label="ENSET Mohammedia">
+      {% if logo %}<img class="brand-logo-img brand-logo-light" src="{{logo_light}}" alt="ENSET Mohammedia"><img class="brand-logo-img brand-logo-dark" src="{{logo_dark}}" alt="ENSET Mohammedia">{% else %}""" + BRAND_LOGO_SVG + """{% endif %}
     </a>
 
     <nav class="nav-links" aria-label="Navigation principale">
@@ -400,8 +398,7 @@ HEAD = """<!doctype html>
 """
 
 FOOT = """<footer class="site-footer" id="apropos">
-  © 2026 ENSET Mohammedia - Université Hassan II de Casablanca • Plateforme de Formation en Ligne Python •
-  <a class="footer-link" href="/verifier">Vérifier un certificat</a> •
+  © 2026 ENSET Mohammedia - Université Hassan II de Casablanca • Formation en Ligne Python •
   <button type="button" class="footer-link" data-modal-open="modal-mentions">Mentions légales</button> •
   <button type="button" class="footer-link" data-modal-open="modal-contact">Contact</button>
 </footer>
@@ -421,7 +418,6 @@ FOOT = """<footer class="site-footer" id="apropos">
         {% if g.me and uid is defined and uid %}
         <li><strong>Calcul formel :</strong> <a href="/u/{{uid}}/sympy" style="color:var(--brand-text);text-decoration:underline">Ouvrir l'atelier interactif</a>.</li>
         {% endif %}
-        <li><strong>Vérification officielle :</strong> <a href="/verifier" style="color:var(--brand-text);text-decoration:underline">Contrôler l'authenticité d'un certificat</a>.</li>
         <li><strong>Documentation :</strong> <a href="https://docs.python.org/fr/3/" target="_blank" rel="noopener" style="color:var(--brand-text);text-decoration:underline">Documentation officielle Python (FR)</a>.</li>
       </ul>
     </div>
@@ -549,11 +545,14 @@ PAGE = HEAD + """<main class="page-main">
       </div>
     </div>
 
-    <div class="code-window" aria-label="Exemple de code Python et résultat">
+    <div class="code-window" id="hero-code-window" data-code-window aria-label="Exemple de code Python et résultat">
       <div class="code-chrome" aria-hidden="true">
-        <span class="traffic-dot red"></span>
-        <span class="traffic-dot yellow"></span>
-        <span class="traffic-dot green"></span>
+        <div class="code-chrome-dots">
+          <span class="traffic-dot red"></span>
+          <span class="traffic-dot yellow"></span>
+          <span class="traffic-dot green"></span>
+        </div>
+        <span class="code-status" id="hero-code-status"><span class="code-status-dot"></span><span class="code-status-text">main.py</span></span>
       </div>
       <div class="code-tabs" aria-hidden="true">
         <span class="code-tab">
@@ -566,14 +565,14 @@ PAGE = HEAD + """<main class="page-main">
           main.py <span class="tab-close">×</span>
         </span>
       </div>
-      <pre class="code-body"><code><span class="tok-c"># Formation Python - ENSET Mohammedia</span>
+      <pre class="code-body"><code id="hero-code-content"><span class="tok-c"># Formation Python - ENSET Mohammedia</span>
 
 <span class="tok-k">def</span> <span class="tok-f">bienvenue</span><span class="tok-p">(nom):</span>
     <span class="tok-b">print</span><span class="tok-p">(</span><span class="tok-s">f"Bonjour </span><span class="tok-p">{nom}</span><span class="tok-s"> !"</span><span class="tok-p">)</span>
     <span class="tok-b">print</span><span class="tok-p">(</span><span class="tok-s">"Bienvenue dans votre formation Python."</span><span class="tok-p">)</span>
 
 <span class="tok-f">bienvenue</span><span class="tok-p">(</span><span class="tok-s">"Étudiant ENSET"</span><span class="tok-p">)</span></code></pre>
-      <pre class="code-terminal"><code><span class="term-prompt">$ python main.py</span>
+      <pre class="code-terminal"><code id="hero-term-content"><span class="term-prompt">$ python main.py</span>
 <span class="term-out">&gt; Bonjour Étudiant ENSET !</span>
 <span class="term-out">&gt; Bienvenue dans votre formation Python.</span></code></pre>
     </div>
@@ -677,13 +676,18 @@ PAGE = HEAD + """<main class="page-main">
             {% endfor %}
           </select>
         </div>
+        {% set cert_unlocked = cert_tracks[0].locked == '0' %}
         <a class="btn btn-lg btn-block" id="cert-download-btn" href="{{cert_tracks[0].href}}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg id="cert-btn-icon-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"{% if not cert_unlocked %} hidden{% endif %}>
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
-          Télécharger le certificat (PDF)
+          <span id="cert-btn-label">{{'Télécharger le certificat (PDF)' if cert_unlocked else 'Commencer le cours pour avoir votre certificat'}}</span>
+          <svg id="cert-btn-icon-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"{% if cert_unlocked %} hidden{% endif %}>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+            <polyline points="12 5 19 12 12 19"></polyline>
+          </svg>
         </a>
         <p class="cert-note" id="cert-status-note">{{cert_tracks[0].note}}</p>
         {% if user %}
@@ -693,11 +697,6 @@ PAGE = HEAD + """<main class="page-main">
           {% endfor %}
           <a class="btn btn-alt btn-sm" href="/u/{{uid}}/bilan.csv">Relevé de notes</a>
           <a class="btn btn-alt btn-sm" href="/u/{{uid}}/bilan.json">Bilan détaillé</a>
-          <a class="btn btn-alt btn-sm" href="/verifier">Vérifier un certificat</a>
-        </div>
-        {% else %}
-        <div class="cert-extras">
-          <a class="btn btn-alt btn-sm" href="/verifier">Vérifier un certificat officiel</a>
         </div>
         {% endif %}
       </div>
@@ -709,8 +708,7 @@ PAGE = HEAD + """<main class="page-main">
             <div class="cert-paper-inner">
               """ + CORNER_FLOURISH_SVG.format(pos="tl") + CORNER_FLOURISH_SVG.format(pos="tr") + CORNER_FLOURISH_SVG.format(pos="bl") + CORNER_FLOURISH_SVG.format(pos="br") + """
               <div class="cert-logo-mini">
-                <span class="mini-uh2">UH2</span>
-                <span class="mini-enset">ENSET</span>
+                {% if logo %}<img src="{{logo_light}}" alt="ENSET Mohammedia">{% else %}<span class="mini-uh2">UH2</span><span class="mini-enset">ENSET</span>{% endif %}
               </div>
               <h4 class="cert-paper-title">CERTIFICAT DE RÉUSSITE</h4>
               <div class="cert-paper-sub" id="cert-preview-track">{{cert_tracks[0].subtitle}}</div>
@@ -721,7 +719,7 @@ PAGE = HEAD + """<main class="page-main">
               <div class="cert-paper-foot">
                 <div class="cert-sign"><strong>La Direction</strong>ENSET Mohammedia</div>
                 """ + SEAL_SVG + """
-                <div class="cert-sign"><strong>Le Responsable</strong>Plateforme Python</div>
+                <div class="cert-sign"><strong>Le Responsable</strong>Formation Python</div>
               </div>
               <div class="cert-id-line" id="cert-preview-id">{{cert_tracks[0].cert_id}}</div>
             </div>

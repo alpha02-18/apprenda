@@ -103,24 +103,32 @@ def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
 
     client = app.test_client()
 
-    # Public certificate verifier
-    ok_res = client.get(f"/verifier?id={nour_cert}")
-    assert ok_res.status_code == 200
-    assert "Certificat authentique" in ok_res.get_data(as_text=True)
-    assert "Nour" in ok_res.get_data(as_text=True)
-    assert "nour@example.com" not in ok_res.get_data(as_text=True)
-
-    bad_res = client.get("/verifier?id=CERT-FAKE")
-    assert bad_res.status_code == 200
-    assert "Introuvable" in bad_res.get_data(as_text=True)
+    # Certificate verifier workflow removed
+    assert client.get("/verifier").status_code == 404
+    home_html = client.get("/").get_data(as_text=True)
+    assert "Vérifier un certificat" not in home_html
+    assert "Plateforme Python" not in home_html
+    assert "PLATEFORME" not in home_html
+    assert "Commencer le cours pour avoir votre certificat" in home_html
 
     # Learner RBAC: cannot access global admin CSV or another learner's JSON
     _login(client, "amine@example.com", "demo1234")
+    u0_html = client.get("/u/u0").get_data(as_text=True)
+    assert "Commencer le cours pour avoir votre certificat" in u0_html
+    assert "Vérifier un certificat" not in u0_html
+    assert "Plateforme Python" not in u0_html
     assert client.get("/u/u0/bilan.json").status_code == 200
     assert client.get("/u/u7/bilan.json").status_code == 403
     assert client.get("/admin/bilan-global.csv").status_code == 403
 
+    # Certified learner Nour sees download label
+    _login(client, "nour@example.com", "demo1234")
+    u7_html = client.get("/u/u7").get_data(as_text=True)
+    assert "Télécharger le certificat (PDF)" in u7_html
+    assert nour_cert in u7_html
+
     # SymPy interactive lab (with CSRF)
+    _login(client, "amine@example.com", "demo1234")
     token = _csrf(client)
     sym_res = client.post("/u/u0/sympy", data={"csrf": token, "expr": "x*exp(x)", "op": "diff"})
     assert sym_res.status_code == 200

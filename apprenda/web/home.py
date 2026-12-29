@@ -20,9 +20,14 @@ INFO = {
 def register(app):
     @app.context_processor
     def shared():
+        has_light = Path(app.static_folder, "logo-light.png").exists()
+        has_dark = Path(app.static_folder, "logo-dark.png").exists()
+        has_legacy = Path(app.static_folder, "logo.png").exists()
         return {
             "info": INFO,
-            "logo": Path(app.static_folder, "logo.png").exists(),
+            "logo": has_light or has_legacy,
+            "logo_light": "/static/logo-light.png" if has_light else ("/static/logo.png" if has_legacy else ""),
+            "logo_dark": "/static/logo-dark.png" if has_dark else ("/static/logo-light.png" if has_light else ("/static/logo.png" if has_legacy else "")),
             "module_icon": _module_icon_svg,
         }
 
