@@ -579,17 +579,134 @@ def analytics(db):
         })
     by_skill.sort(key=lambda s: (s["pct"], s["name"]))
 
+    avg_score = round(sum(a["score"] for a in done_attempts) / len(done_attempts), 1) if done_attempts else 0
+    pass_rate = round(100 * sum(1 for a in done_attempts if a.get("passed")) / len(done_attempts)) if done_attempts else 0
+
+    # Donut segments for module breakdown
+    palette = ("#3b82f6", "#14b8a6", "#f59e0b", "#8b5cf6")
+    circumference = 2 * 3.14159265 * 54
+    weights = [max(m["avg_score"], 0.0) for m in by_module]
+    total_w = sum(weights)
+    donut_segments = []
+    acc_offset = 0.0
+    for idx, m in enumerate(by_module):
+        color = palette[idx % len(palette)]
+        share = (weights[idx] / total_w) if total_w > 0 else (1.0 / len(by_module) if by_module else 0)
+        seg_len = round(circumference * share, 2)
+        gap = 3.0 if len(by_module) > 1 and seg_len > 6 else 0.0
+        donut_segments.append({
+            "mid": m["mid"],
+            "title": m["title"],
+            "avg_score": m["avg_score"],
+            "pass_rate": m["pass_rate"],
+            "color": color,
+            "dash": f"{max(0.0, round(seg_len - gap, 2))} {round(circumference, 2)}",
+            "offset": round(-acc_offset, 2),
+        })
+        acc_offset += seg_len
+
+    # Performance timeline (6m, 1y, all) from attempt dates
+    month_abbr = ("", "Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sept", "Oct", "Nov", "Déc")
+    now = datetime.now()
+    monthly_scores = {}
+    for a in done_attempts:
+        raw_d = (a.get("date") or "").strip().split(" ")[0]
+        dt = None
+        for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
+            try:
+                dt = datetime.strptime(raw_d, fmt)
+                break
+            except ValueError:
+                pass
+        if dt is None:
+            dt = now
+        monthly_scores.setdefault((dt.year, dt.month), []).append(float(a["score"]))
+
+    def _build_series(num_months):
+        pts = []
+        y, mo = now.year, now.month
+        keys = []
+        for _ in range(num_months):
+            keys.append((y, mo))
+            mo -= 1
+            if mo == 0:
+                mo = 12
+                y -= 1
+        keys.reverse()
+        last_val = None
+        for ky, km in keys:
+            vals = monthly_scores.get((ky, km))
+            if vals:
+                v = round(sum(vals) / len(vals), 1)
+                last_val = v
+            else:
+                v = last_val
+            pts.append({"label": month_abbr[km], "value": v})
+        # Fill leading empty months gracefully with avg_score or 0
+        first_known = next((p["value"] for p in pts if p["value"] is not None), avg_score)
+        for p in pts:
+            if p["value"] is None:
+                p["value"] = round(first_known, 1) if first_known else 0.0
+        return pts
+
+    all_keys = sorted(monthly_scores.keys())
+    if len(all_keys) >= 2:
+        all_series = [
+            {"label": f"{month_abbr[km]} {str(ky)[2:]}", "value": round(sum(monthly_scores[(ky, km)]) / len(monthly_scores[(ky, km)]), 1)}
+            for ky, km in all_keys
+        ]
+    else:
+        all_series = _build_series(6)
+
+    timeline = {
+        "6m": {"subtitle": "Sur les 6 derniers mois", "points": _build_series(6)},
+        "1y": {"subtitle": "Sur les 12 derniers mois", "points": _build_series(12)},
+        "all": {"subtitle": "Depuis le début de la formation", "points": all_series},
+    }
+
+    # Recent activity feed
+    recent_activity = []
+    for uid, u in users.items():
+        if u.get("cert"):
+            recent_activity.append({
+                "kind": "cert",
+                "title": f"Certificat délivré · {u['name']}",
+                "date": u.get("cert_date") or "Récent",
+            })
+        for a in reversed(u.get("attempts") or []):
+            if a.get("done") and a.get("score") is not None:
+                m_title = MODULES.get(a.get("module"), {}).get("title", a.get("module", ""))
+                recent_activity.append({
+                    "kind": "quiz" if a.get("passed") else "user",
+                    "title": f"{'Module validé' if a.get('passed') else 'Tentative'} · {u['name']} ({m_title} · {a['score']}%)",
+                    "date": a.get("date") or "Récent",
+                })
+                break
+    if len(recent_activity) < 4:
+        for uid, u in list(users.items())[:4]:
+            if len(recent_activity) >= 4:
+                break
+            recent_activity.append({
+                "kind": "user",
+                "title": f"Apprenant inscrit · {u['name']}",
+                "date": "Actif",
+            })
+    recent_activity = recent_activity[:4]
+
     return {
         "total_learners": total_learners,
         "certified_count": certified_count,
         "certified_rate": round(100 * certified_count / total_learners) if total_learners else 0,
         "total_attempts": len(all_attempts),
         "completed_attempts": len(done_attempts),
-        "avg_score": round(sum(a["score"] for a in done_attempts) / len(done_attempts), 1) if done_attempts else 0,
-        "pass_rate": round(100 * sum(1 for a in done_attempts if a.get("passed")) / len(done_attempts)) if done_attempts else 0,
+        "avg_score": avg_score,
+        "pass_rate": pass_rate,
         "by_module": by_module,
         "by_skill": by_skill,
         "learner_stats": learner_stats,
+        "donut_segments": donut_segments,
+        "timeline": timeline,
+        "recent_activity": recent_activity,
     }
 
 
