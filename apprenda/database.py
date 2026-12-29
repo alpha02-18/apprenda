@@ -387,6 +387,11 @@ def insert_user(uid, user, db_path):
         )
 
 
+def update_password(uid, password_hash, db_path):
+    with _pg_cursor() as cur:
+        cur.execute("UPDATE users SET password = %s WHERE id = %s", (password_hash, uid))
+
+
 def delete_user(uid, db_path):
     with _pg_cursor() as cur:
         cur.execute("DELETE FROM users WHERE id = %s", (uid,))
