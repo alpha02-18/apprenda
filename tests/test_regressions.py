@@ -266,3 +266,77 @@ def test_timeline_activity_and_search_are_accurate(isolate_runtime):
     assert "62,5 %" in stats["recent_activity"][1]["title"]
     rows, _counts = core.bilan_rows(db, query="ines")
     assert [r["uid"] for r in rows] == ["u1"]
+
+
+def test_duplicate_name_rejected_across_flows(isolate_runtime, monkeypatch):
+    import re
+    from apprenda import verification
+
+    # 1. Direct core.add_user checks (exact, case, whitespace, collapsed spaces, accents)
+    core.add_user("u-alice", "Alice", "alice@test.com", "secret123")
+    core.add_user("u-jean", "Jean   Dupont", "jean@test.com", "secret123")
+    core.add_user("u-ines", "Inès", "ines@test.com", "secret123")
+    assert core.load()["users"]["u-jean"]["name"] == "Jean Dupont"
+
+    for idx, (dup_name, email) in enumerate([
+        ("Alice", "alice2@test.com"),
+        ("ALICE", "alice3@test.com"),
+        ("  alice  ", "alice4@test.com"),
+        ("Jean Dupont", "jean2@test.com"),
+        ("jean   dupont", "jean3@test.com"),
+        ("Ines", "ines2@test.com"),
+    ]):
+        with pytest.raises(ValueError, match="Ce nom est déjà utilisé."):
+            core.add_user(f"dup-{idx}", dup_name, email, "secret123")
+
+    client = app.test_client()
+
+    # 2. /register without SMTP rejects duplicate name and creates no account
+    token = _csrf(client)
+    res_reg = client.post(
+        "/register",
+        data={"csrf": token, "name": "alice", "email": "new-alice@test.com", "password": "secret123"},
+    )
+    assert res_reg.status_code == 200
+    assert "Ce nom est déjà utilisé." in res_reg.get_data(as_text=True)
+    assert all(u["email"] != "new-alice@test.com" for u in core.load()["users"].values())
+
+    # 3. /register with SMTP rejects duplicate name before sending code, and at confirm on race
+    sent = []
+    verification.PENDING.clear()
+    monkeypatch.setattr(core, "smtp_source", lambda: "env")
+    monkeypatch.setattr(core, "deliver", sent.append)
+    res_smtp_dup = client.post(
+        "/register",
+        data={"csrf": token, "name": "Ines", "email": "new-ines@test.com", "password": "secret123"},
+    )
+    assert res_smtp_dup.status_code == 200
+    assert "Ce nom est déjà utilisé." in res_smtp_dup.get_data(as_text=True)
+    assert sent == []
+
+    # Start valid pending registration, then take the name before confirm
+    res_ok = client.post(
+        "/register",
+        data={"csrf": token, "name": "Nadia", "email": "nadia@test.com", "password": "secret123"},
+    )
+    assert res_ok.status_code == 302
+    assert len(sent) == 1
+    code = re.search(r"\d{6}", sent[0].get_body(("plain",)).get_content()).group()
+    core.add_user("u-nadia-first", "nadia", "nadia-first@test.com", "secret123")
+    res_confirm = client.post("/register/confirmer", data={"csrf": token, "code": code})
+    assert res_confirm.status_code == 200
+    assert "Ce nom est déjà utilisé." in res_confirm.get_data(as_text=True)
+    assert all(u["email"] != "nadia@test.com" for u in core.load()["users"].values())
+
+    # 4. /admin account creation rejects duplicate name for both learner and admin roles
+    core.add_user("adm", "Admin", "admin@test.com", "secret123", "admin")
+    _login(client, "admin@test.com")
+    token_adm = _csrf(client)
+    for role, email in (("user", "dup-learner@test.com"), ("admin", "dup-admin@test.com")):
+        res_adm = client.post(
+            "/admin",
+            data={"csrf": token_adm, "name": "  ALICE  ", "email": email, "password": "secret123", "role": role},
+        )
+        assert res_adm.status_code == 200
+        assert "Ce nom est déjà utilisé." in res_adm.get_data(as_text=True)
+        assert all(u["email"] != email for u in core.load()["users"].values())
