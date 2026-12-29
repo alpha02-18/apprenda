@@ -63,6 +63,55 @@ CREATE TABLE IF NOT EXISTS module_locks (
     module TEXT PRIMARY KEY,
     locked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS message_threads (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    subject TEXT NOT NULL,
+    unread_user BOOLEAN NOT NULL DEFAULT FALSE,
+    unread_admin BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_message_threads_uid ON message_threads(uid);
+
+CREATE TABLE IF NOT EXISTS message_batches (
+    id TEXT PRIMARY KEY,
+    subject TEXT NOT NULL,
+    target TEXT NOT NULL,
+    sender_name TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES message_threads(id) ON DELETE CASCADE,
+    batch_id TEXT REFERENCES message_batches(id) ON DELETE SET NULL,
+    sender_name TEXT NOT NULL,
+    from_admin BOOLEAN NOT NULL,
+    body TEXT NOT NULL,
+    files JSONB NOT NULL DEFAULT '[]'::jsonb,
+    email_status TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_batch ON messages(batch_id);
+
+CREATE TABLE IF NOT EXISTS message_files (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    data BYTEA NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE message_threads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE message_batches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE message_files ENABLE ROW LEVEL SECURITY;
 """
 
 

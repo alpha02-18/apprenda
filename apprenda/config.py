@@ -12,8 +12,6 @@ load_dotenv(ENV_PATH, override=False)
 DEFAULT_DB_PATH = BASE_DIR / "data.json"
 DEFAULT_OUTBOX_PATH = BASE_DIR / "outbox"
 SECRET_KEY_PATH = BASE_DIR / "secret.key"
-MAIL_KEY_PATH = BASE_DIR / "mail.key"
-SMTP_JSON_PATH = BASE_DIR / "smtp.json"
 
 
 def secret_key():
@@ -28,6 +26,11 @@ def secret_key():
 
 def cookie_secure():
     return (os.getenv("COOKIE_SECURE") or "0").strip().lower() in ("1", "true", "yes")
+
+
+def app_url():
+    url = (os.getenv("APP_URL") or "").strip().rstrip("/")
+    return url if url.startswith(("http://", "https://")) else ""
 
 
 def debug_mode():

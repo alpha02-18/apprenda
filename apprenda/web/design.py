@@ -306,11 +306,12 @@ HEAD = """<!doctype html>
       <a class="nav-link {{'active' if cur == 'admin'}}" href="/admin">Espace</a>
       <a class="nav-link" href="/admin#apprenants">Apprenants</a>
       <a class="nav-link {{'active' if cur == 'bilan'}}" href="/admin/bilan">Bilan</a>
-      <a class="nav-link {{'active' if cur == 'messagerie'}}" href="/admin/gmail">Messagerie</a>
+      <a class="nav-link {{'active' if cur == 'messagerie'}}" href="/messages">Messagerie{% if unread_messages %}<span class="nav-count">{{unread_messages}}</span>{% endif %}</a>
       {% else %}
       <a class="nav-link {{'active' if cur == 'programme'}}" href="{{base}}#programme">Programme</a>
       <a class="nav-link {{'active' if cur == 'modules'}}" href="{{base}}#modules">Modules</a>
       <a class="nav-link {{'active' if cur == 'certificat'}}" href="{{base}}#certificat">Certificat</a>
+      {% if g.me %}<a class="nav-link {{'active' if cur == 'messagerie'}}" href="/messages">Messagerie{% if unread_messages %}<span class="nav-count">{{unread_messages}}</span>{% endif %}</a>{% endif %}
       {% endif %}
       <button type="button" class="nav-link" data-modal-open="modal-ressources">Ressources</button>
       <a class="nav-link" href="#apropos">À propos</a>
@@ -349,12 +350,14 @@ HEAD = """<!doctype html>
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
             <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
           </svg>
+          {% if unread_messages %}<span class="icon-dot" aria-hidden="true"></span>{% endif %}
         </button>
         <div class="popover" id="pop-notifs" data-popover hidden>
           <div class="popover-head"><span>Notifications</span><span class="badge badge-bases">Info</span></div>
+          {% if unread_messages %}<a class="notif-item notif-link" href="/messages"><strong>{{unread_messages}} conversation{{'s' if unread_messages > 1}} non lue{{'s' if unread_messages > 1}}</strong>Ouvrir la messagerie</a>{% endif %}
           {% if g.me and g.me.role == 'admin' %}
           <div class="notif-item"><strong>Espace administrateur</strong>Gérez les modules, comptes apprenants et l'envoi des certificats.</div>
-          <div class="notif-item"><strong>Envoi des certificats</strong>Gérez l'adresse d'envoi des attestations depuis Administration → Messagerie.</div>
+          <div class="notif-item"><strong>Messagerie</strong>Écrivez à un apprenant, à un groupe ou à tout le monde.</div>
           {% elif g.me %}
           <div class="notif-item"><strong>Bienvenue {{g.me.name}}</strong>Seuil de validation : {{PASS if PASS is defined else 70}} % par module ({{MAX if MAX is defined else 3}} tentatives).</div>
           <div class="notif-item"><strong>Certificat officiel</strong>Disponible automatiquement dès que tous les modules sont validés.</div>
@@ -377,7 +380,7 @@ HEAD = """<!doctype html>
           <div class="popover-head"><span>{{g.me.name}}</span><span class="badge {{'badge-av' if g.me.role == 'admin' else 'badge-bases'}}">{{'Admin' if g.me.role == 'admin' else 'Apprenant'}}</span></div>
           <div style="font-size:12px;color:var(--mute);margin:0 0 8px;padding:0 10px;word-break:break-all">{{g.me.email}}</div>
           <a class="popover-item" href="/app">Mon espace</a>
-          {% if g.me.role == 'admin' %}<a class="popover-item" href="/admin/gmail">Messagerie</a>{% endif %}
+          <a class="popover-item" href="/messages">Messagerie</a>
           <form method="post" action="/logout">""" + CSRF + """<button type="submit" class="popover-item danger">Déconnexion</button></form>
           {% else %}
           <div class="popover-head"><span>Votre espace</span></div>
@@ -418,11 +421,12 @@ HEAD = """<!doctype html>
     <a class="nav-link" href="/admin">Espace</a>
     <a class="nav-link" href="/admin#apprenants">Apprenants</a>
     <a class="nav-link" href="/admin/bilan">Bilan</a>
-    <a class="nav-link" href="/admin/gmail">Messagerie</a>
+    <a class="nav-link" href="/messages">Messagerie{% if unread_messages %}<span class="nav-count">{{unread_messages}}</span>{% endif %}</a>
     {% else %}
     <a class="nav-link" href="{{base}}#programme">Programme</a>
     <a class="nav-link" href="{{base}}#modules">Modules</a>
     <a class="nav-link" href="{{base}}#certificat">Certificat</a>
+    {% if g.me %}<a class="nav-link" href="/messages">Messagerie{% if unread_messages %}<span class="nav-count">{{unread_messages}}</span>{% endif %}</a>{% endif %}
     {% endif %}
     <button type="button" class="nav-link" style="text-align:left" data-modal-open="modal-ressources">Ressources</button>
     <a class="nav-link" href="#apropos">À propos</a>

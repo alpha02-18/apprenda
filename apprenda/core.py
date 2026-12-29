@@ -1,15 +1,15 @@
 import csv, io, json, math, os, random, secrets, smtplib, ssl, threading, time, unicodedata, uuid
+from contextlib import contextmanager
 from datetime import datetime
 from email import message_from_bytes, policy
 from email.message import EmailMessage
-from cryptography.fernet import Fernet, InvalidToken
 from sympy import Rational
 from werkzeug.security import check_password_hash, generate_password_hash
-from apprenda import certificate, config, database
+from apprenda import certificate, config, database, message_store
 
 DB = config.DEFAULT_DB_PATH
 OUTBOX = config.DEFAULT_OUTBOX_PATH
-MAIL_ERRORS = (OSError, ValueError, KeyError, smtplib.SMTPException, InvalidToken)
+MAIL_ERRORS = (OSError, ValueError, KeyError, smtplib.SMTPException)
 PASS, MAX_TRIES, N = 70, 3, 5
 
 # énoncé | bonne réponse | distracteur | distracteur | compétence | poids
@@ -228,6 +228,7 @@ def delete_user(uid):
         raise KeyError(uid)
     if db["users"][uid].get("role") == "admin":
         raise PermissionError("Un administrateur ne peut pas être supprimé ici.")
+    message_store.delete_threads(DB, uid=uid)
     if database.using_postgres(DB):
         database.delete_user(uid, DB)
     else:
@@ -431,53 +432,14 @@ def certificate_pdf(user, mid=None):
     return certificate.render(user["name"], titles, ident, issued_date=_issued_date(user, mid))
 
 
-def _cipher():
-    key = DB.with_name("mail.key")
-    if not key.exists():
-        key.write_bytes(Fernet.generate_key())
-    return Fernet(key.read_bytes())
-
-
-def _smtp_json_data():
-    f = DB.with_name("smtp.json")
-    if not f.exists():
-        return None
-    try:
-        data = json.loads(f.read_text("utf-8"))
-        return data if isinstance(data, dict) and data.get("email") and data.get("password") else None
-    except (OSError, ValueError):
-        return None
-
-
 def smtp_source():
-    """Return 'admin', 'env', or None depending on where SMTP credentials come from."""
-    if _smtp_json_data():
-        return "admin"
-    if config.smtp_env_config():
-        return "env"
-    return None
+    """Return 'env' when SMTP credentials are configured, otherwise None."""
+    return "env" if config.smtp_env_config() else None
 
 
 def gmail_address():
-    data = _smtp_json_data()
-    if data:
-        return data["email"]
     env_cfg = config.smtp_env_config()
     return env_cfg["username"] if env_cfg else None
-
-
-def _smtp_settings():
-    data = _smtp_json_data()
-    if data:
-        return {
-            "host": "smtp.gmail.com",
-            "port": 587,
-            "use_tls": True,
-            "username": data["email"],
-            "password": _cipher().decrypt(data["password"].encode()).decode(),
-            "from_addr": data["email"],
-        }
-    return config.smtp_env_config()
 
 
 def _smtp(email, password, host="smtp.gmail.com", port=587, use_tls=True):
@@ -495,34 +457,51 @@ def _smtp(email, password, host="smtp.gmail.com", port=587, use_tls=True):
     return s
 
 
-def connect_gmail(email, password):
-    """Vérifie la connexion avant d'enregistrer le mot de passe chiffré."""
-    email, password = (email or "").strip(), "".join((password or "").split())
-    with _smtp(email, password):
-        pass
-    DB.with_name("smtp.json").write_text(
-        json.dumps({"email": email, "password": _cipher().encrypt(password.encode()).decode()}),
-        "utf-8",
-    )
-
-
-def disconnect_gmail():
-    DB.with_name("smtp.json").unlink(missing_ok=True)
-
-
-def deliver(msg):
-    cfg = _smtp_settings()
-    if not cfg:
-        raise ValueError("Configuration SMTP manquante.")
+def _set_sender(msg, cfg):
     del msg["From"]
     sender = cfg["from_addr"]
     msg["From"] = sender if "<" in sender else f"ENSET Mohammedia <{sender}>"
-    with _smtp(cfg["username"], cfg["password"], host=cfg["host"], port=cfg["port"], use_tls=cfg["use_tls"]) as s:
+
+
+def _open_smtp(cfg):
+    return _smtp(cfg["username"], cfg["password"], host=cfg["host"], port=cfg["port"], use_tls=cfg["use_tls"])
+
+
+def deliver(msg):
+    cfg = config.smtp_env_config()
+    if not cfg:
+        raise ValueError("Configuration SMTP manquante.")
+    _set_sender(msg, cfg)
+    with _open_smtp(cfg) as s:
         s.send_message(msg)
 
 
+@contextmanager
+def mail_session():
+    cfg = config.smtp_env_config()
+    if not cfg:
+        raise ValueError("Configuration SMTP manquante.")
+    current = {"smtp": _open_smtp(cfg)}
+
+    def send(msg):
+        _set_sender(msg, cfg)
+        try:
+            current["smtp"].send_message(msg)
+        except smtplib.SMTPServerDisconnected:
+            current["smtp"] = _open_smtp(cfg)
+            current["smtp"].send_message(msg)
+
+    try:
+        yield send
+    finally:
+        try:
+            current["smtp"].quit()
+        except (OSError, smtplib.SMTPException):
+            current["smtp"].close()
+
+
 def send_mail(user, mid=None):
-    """Envoie par SMTP/.env ou Gmail connecté, sinon met le message en attente dans outbox/."""
+    """Envoie par SMTP, sinon met le message en attente dans outbox/."""
     cert = user["module_certs"][mid] if mid else user["cert"]
     msg = EmailMessage()
     msg["From"], msg["To"] = "formation@example.com", user["email"]
@@ -799,20 +778,6 @@ def outbox_items():
                 "subject": "(fichier illisible)",
             })
     return items
-
-
-def send_test_email(recipient=None):
-    """Send a short test email using active SMTP configuration."""
-    target = (recipient or gmail_address() or "").strip()
-    if not target:
-        raise ValueError("Aucune adresse destinataire configurée.")
-    msg = EmailMessage()
-    msg["From"] = target
-    msg["To"] = target
-    msg["Subject"] = "Vérification de la messagerie — ENSET Mohammedia"
-    msg.set_content("La messagerie de la plateforme de formation Python est correctement configurée.")
-    deliver(msg)
-    return True, target
 
 
 def report_csv(user):
