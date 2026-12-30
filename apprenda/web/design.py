@@ -464,7 +464,7 @@ FOOT = """<footer class="site-footer" id="apropos">
       <ul>
         <li><strong>Prérequis :</strong> Python 3.9 ou plus récent installé sur votre poste.</li>
         <li><strong>Validation :</strong> quiz de 5 questions tirées d'une banque de 10 questions par module, seuil de réussite fixé à 70 %, 3 tentatives par module.</li>
-        <li><strong>Cours intégrés :</strong> chaque module dispose d'un rappel synthétique et de corrections expliquées après réussite ou fin des tentatives.</li>
+        <li><strong>Cours intégrés :</strong> chaque module dispose d'un rappel synthétique et de corrections expliquées après réussite du module.</li>
         {% if g.me and uid is defined and uid %}
         <li><strong>Calcul formel :</strong> <a href="/u/{{uid}}/sympy" style="color:var(--brand-text);text-decoration:underline">Ouvrir l'atelier interactif</a>.</li>
         {% endif %}

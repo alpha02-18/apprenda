@@ -77,14 +77,18 @@ REVIEW = """<main id="contenu" class="page-main page-narrow">
   </div>
   {% endif %}
   {% if not reveal %}
-  <div class="alert"><span>Les bonnes réponses seront visibles après réussite ou après la dernière tentative. <a href="/u/{{uid}}/lesson/{{a.module}}" style="color:var(--brand-text);font-weight:600;text-decoration:underline">Relire le cours</a></span></div>
+  <div class="alert"><span>La correction et les explications ne sont affichées qu'après réussite du module (≥ 70 %). <a href="/u/{{uid}}/lesson/{{a.module}}" style="color:var(--brand-text);font-weight:600;text-decoration:underline">Relire le cours</a></span></div>
   {% endif %}
   {% for q in a.qids %}{% set item=bank[q] %}{% set ok=a.answers.get(q)==item.good %}
-  <section class="review-card {{'good' if ok else 'bad'}}">
-    <span class="badge {{'badge-ok' if ok else 'badge-warn'}}">{{item.skill}}</span>
+  <section class="review-card {{('good' if ok else 'bad') if reveal else ''}}">
+    <span class="badge {{'badge-ok' if reveal and ok else 'badge-warn' if reveal else 'badge-neutral'}}">{{item.skill}}</span>
     <p style="margin:10px 0 6px"><strong>{{loop.index}}. {{item.text}}</strong></p>
+    {% if reveal %}
     <p style="margin:0;color:var(--ink-2)">{{'✓ Juste' if ok else '✗ À revoir'}} : {{a.answers.get(q,'aucune réponse')}}</p>
-    {% if reveal %}<p style="margin:8px 0 0;font-size:13px;color:var(--ink-2)">Bonne réponse : <strong>{{item.good}}</strong><br>Explication : {{why(q)}}</p>{% endif %}
+    <p style="margin:8px 0 0;font-size:13px;color:var(--ink-2)">Bonne réponse : <strong>{{item.good}}</strong><br>Explication : {{why(q)}}</p>
+    {% else %}
+    <p style="margin:0;color:var(--ink-2)">Votre réponse : {{a.answers.get(q,'aucune réponse')}}</p>
+    {% endif %}
   </section>
   {% endfor %}
   <div class="quiz-actions">
@@ -132,11 +136,7 @@ def register(app, head, get_user, foot=""):
         user = get_user(uid)
         a = next((a for a in user["attempts"] if a["id"] == aid and a["done"]), None) or abort(404)
         mid = a["module"]
-        reveal = (
-            g.me["role"] == "admin"
-            or core.passed(user, mid)
-            or len(core.attempts(user, mid)) >= core.MAX_TRIES
-        )
+        reveal = g.me["role"] == "admin" or core.passed(user, mid)
         points_got, points_total = core.attempt_points(a)
         skill_cards = []
         for s_name, pair in (a.get("skills") or {}).items():

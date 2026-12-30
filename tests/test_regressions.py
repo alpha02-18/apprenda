@@ -370,3 +370,48 @@ def test_review_next_module_navigation(isolate_runtime):
     cf_html = client.get(f"/u/u1/review/{a_cf['id']}").get_data(as_text=True)
     assert "Voir mon certificat" in cf_html
     assert 'href="/u/u1#certificat"' in cf_html
+
+
+def test_review_hides_correction_even_after_all_failed_tries(isolate_runtime):
+    core.add_user("adm", "Admin", "admin@test.com", "secret123", "admin")
+    core.add_user("u1", "Rayan", "rayan@test.com", "secret123")
+
+    failed_ids = []
+    for idx in range(core.MAX_TRIES):
+        att = core.start("u1", "py", f"fail-all-{idx}")
+        right_q = min(att["qids"], key=lambda q: core.BANK[q]["weight"])
+        replies = {
+            q: (core.BANK[q]["good"] if q == right_q else core.BANK[q]["options"][1])
+            for q in att["qids"]
+        }
+        core.answer("u1", att["id"], replies, finish=True)
+        failed_ids.append(att["id"])
+
+    assert core.status(core.load()["users"]["u1"], "py") == "épuisé"
+
+    client = app.test_client()
+    _login(client, "rayan@test.com")
+    for aid in (failed_ids[0], failed_ids[-1]):
+        res = client.get(f"/u/u1/review/{aid}")
+        assert res.status_code == 200
+        html = res.get_data(as_text=True)
+        assert "Votre réponse" in html
+        assert "après réussite du module" in html
+        for forbidden in ("Bonne réponse", "Explication", "✓ Juste", "✗ À revoir", "review-card good", "review-card bad"):
+            assert forbidden not in html
+
+    # Admin still sees correction for the failed attempt
+    _login(client, "admin@test.com")
+    adm_html = client.get(f"/u/u1/review/{failed_ids[-1]}").get_data(as_text=True)
+    assert "Bonne réponse" in adm_html
+    assert "Explication" in adm_html
+
+    # After reset and passing py, learner sees correction
+    core.reset_attempts("u1")
+    passed_att = core.start("u1", "py", "pass-after-reset")
+    core.answer("u1", passed_att["id"], {q: core.BANK[q]["good"] for q in passed_att["qids"]}, finish=True)
+    _login(client, "rayan@test.com")
+    pass_html = client.get(f"/u/u1/review/{passed_att['id']}").get_data(as_text=True)
+    assert "Bonne réponse" in pass_html
+    assert "Explication" in pass_html
+    assert "✓ Juste" in pass_html
