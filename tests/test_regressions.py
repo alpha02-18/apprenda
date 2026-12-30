@@ -340,3 +340,33 @@ def test_duplicate_name_rejected_across_flows(isolate_runtime, monkeypatch):
         assert res_adm.status_code == 200
         assert "Ce nom est déjà utilisé." in res_adm.get_data(as_text=True)
         assert all(u["email"] != email for u in core.load()["users"].values())
+
+
+def test_review_next_module_navigation(isolate_runtime):
+    core.add_user("u1", "Rayan", "rayan@test.com", "secret123")
+    client = app.test_client()
+    _login(client, "rayan@test.com")
+
+    # Failed attempt on py keeps Relire le cours (next module data is still locked)
+    a_fail = core.start("u1", "py", "fail-py")
+    core.answer("u1", a_fail["id"], {}, finish=True)
+    fail_html = client.get(f"/u/u1/review/{a_fail['id']}").get_data(as_text=True)
+    assert "Relire le cours" in fail_html
+    assert "Module suivant" not in fail_html
+    assert 'href="/u/u1/lesson/data"' not in fail_html
+
+    # Passing py shows Module suivant -> /u/u1/lesson/data
+    a_py = core.start("u1", "py", "pass-py")
+    core.answer("u1", a_py["id"], {q: core.BANK[q]["good"] for q in a_py["qids"]}, finish=True)
+    py_html = client.get(f"/u/u1/review/{a_py['id']}").get_data(as_text=True)
+    assert "Module suivant" in py_html
+    assert 'href="/u/u1/lesson/data"' in py_html
+
+    # Passing data and final module cf shows Voir mon certificat -> /u/u1#certificat
+    a_data = core.start("u1", "data", "pass-data")
+    core.answer("u1", a_data["id"], {q: core.BANK[q]["good"] for q in a_data["qids"]}, finish=True)
+    a_cf = core.start("u1", "cf", "pass-cf")
+    core.answer("u1", a_cf["id"], {q: core.BANK[q]["good"] for q in a_cf["qids"]}, finish=True)
+    cf_html = client.get(f"/u/u1/review/{a_cf['id']}").get_data(as_text=True)
+    assert "Voir mon certificat" in cf_html
+    assert 'href="/u/u1#certificat"' in cf_html

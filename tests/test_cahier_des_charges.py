@@ -101,22 +101,32 @@ def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
     assert "Plateforme Python" not in home_html
     assert "PLATEFORME" not in home_html
     assert "Commencer le cours pour avoir votre certificat" in home_html
+    assert "Certificat verrouillé" in home_html
+    assert "cert-seal" not in home_html
+    assert "•••••••• ••••••••" in home_html
 
     # Learner RBAC: cannot access global admin CSV or another learner's JSON
     _login(client, "amine@example.com", "secret123")
     u0_html = client.get("/u/u0").get_data(as_text=True)
-    assert "Commencer le cours pour avoir votre certificat" in u0_html
+    assert "Télécharger votre certificat" in u0_html
+    assert "Commencer le cours pour avoir votre certificat" not in u0_html
+    assert 'aria-disabled="true"' in u0_html
+    assert "Certificat verrouillé" in u0_html
+    assert "cert-seal" not in u0_html
+    assert "data-real-name=" not in u0_html
     assert "Vérifier un certificat" not in u0_html
     assert "Plateforme Python" not in u0_html
     assert client.get("/u/u0/bilan.json").status_code == 200
     assert client.get("/u/u7/bilan.json").status_code == 403
     assert client.get("/admin/bilan-global.csv").status_code == 403
 
-    # Certified learner Nour sees download label
+    # Certified learner Nour sees unlocked download button and seal
     _login(client, "nour@example.com", "secret123")
     u7_html = client.get("/u/u7").get_data(as_text=True)
-    assert "Télécharger le certificat (PDF)" in u7_html
+    assert "Télécharger votre certificat" in u7_html
+    assert 'href="/u/u7/certificat.pdf"' in u7_html
     assert nour_cert in u7_html
+    assert "cert-seal" in u7_html
 
     # SymPy interactive lab (with CSRF)
     _login(client, "amine@example.com", "secret123")
@@ -125,12 +135,14 @@ def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
     assert sym_res.status_code == 200
     assert "(x + 1)*exp(x)" in sym_res.get_data(as_text=True)
 
-    # Review page displays weighted score fraction and skill feedback
+    # Review page displays weighted score fraction, skill feedback, and next module button
     u0_py_aid = db["users"]["u0"]["attempts"][0]["id"]
     rev_html = client.get(f"/u/u0/review/{u0_py_aid}").get_data(as_text=True)
     assert "Note pondérée" in rev_html
     assert "Retour par compétence" in rev_html
     assert "Acquise" in rev_html
+    assert "Module suivant" in rev_html
+    assert 'href="/u/u0/lesson/data"' in rev_html
 
     # Admin analytics dashboard, global CSV, and email queue viewer
     _login(client, "admin@test.com", "secret123")

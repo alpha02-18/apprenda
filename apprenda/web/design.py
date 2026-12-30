@@ -141,11 +141,15 @@ def build_module_cards(user=None, locked=None, is_admin=False):
 
 
 def build_cert_context(user=None, uid=None):
-    default_name = user["name"] if user else "Mohamed Amine"
+    is_auth = user is not None
+    total_modules = len(core.MODULES)
+    passed_modules_count = sum(core.passed(user, m) for m in core.MODULES) if user else 0
+    default_name = user["name"] if user else "Attribué depuis votre compte"
     final_date_raw = user.get("cert_date") if user else None
-    default_date = format_fr_date(final_date_raw)
     final_unlocked = bool(user and user.get("cert"))
-    final_href = f"/u/{uid}/certificat.pdf" if final_unlocked and uid else ("#modules" if user else "/app")
+    default_date = format_fr_date(final_date_raw) if final_unlocked else "Attribuée à la délivrance"
+    final_href = (f"/u/{uid}/certificat.pdf" if final_unlocked and uid else "") if is_auth else "/app"
+    btn_label = "Télécharger votre certificat" if is_auth else "Commencer le cours pour avoir votre certificat"
 
     tracks = [{
         "value": "final",
@@ -156,15 +160,18 @@ def build_cert_context(user=None, uid=None):
         "href": final_href,
         "locked": "0" if final_unlocked else "1",
         "date": default_date,
-        "button": (
-            "Télécharger le certificat (PDF)"
-            if final_unlocked
-            else "Commencer le cours pour avoir votre certificat"
+        "button": btn_label,
+        "lock_reason": (
+            f"Progression : {passed_modules_count} / {total_modules} modules validés. Validez tous les modules (≥ {core.PASS} %) pour débloquer."
+            if is_auth
+            else f"Connectez-vous et validez la formation (≥ {core.PASS} %) pour débloquer votre certificat officiel."
         ),
         "note": (
             "Certificat officiel prêt au téléchargement."
             if final_unlocked
-            else f"Aperçu indicatif : validez les {len(core.MODULES)} modules (≥ {core.PASS} %) pour obtenir le PDF officiel."
+            else f"Verrouillé : validez les {total_modules} modules (≥ {core.PASS} %) pour activer le téléchargement."
+            if is_auth
+            else f"Connectez-vous et validez les {total_modules} modules (≥ {core.PASS} %) pour obtenir le PDF officiel."
         ),
     }]
 
@@ -175,7 +182,7 @@ def build_cert_context(user=None, uid=None):
         unlocked = mid in mod_certs
         module_passed = bool(user and core.passed(user, mid))
         cert_id = mod_certs.get(mid, "APERÇU · IDENTIFIANT ATTRIBUÉ À LA RÉUSSITE")
-        href = f"/u/{uid}/certificat/{mid}.pdf" if unlocked and uid else ("#modules" if user else "/app")
+        href = (f"/u/{uid}/certificat/{mid}.pdf" if unlocked and uid else "") if is_auth else "/app"
         tracks.append({
             "value": mid,
             "label": f"Module : {mod['title']} - ENSET Mohammedia",
@@ -184,16 +191,19 @@ def build_cert_context(user=None, uid=None):
             "cert_id": cert_id,
             "href": href,
             "locked": "0" if unlocked else "1",
-            "date": format_fr_date(mod_dates.get(mid)) if unlocked else format_fr_date(),
-            "button": (
-                "Télécharger l'attestation (PDF)" if unlocked
-                else "Voir mes modules" if module_passed
-                else "Commencer le cours pour avoir votre certificat"
+            "date": format_fr_date(mod_dates.get(mid)) if unlocked else "Attribuée à la délivrance",
+            "button": btn_label,
+            "lock_reason": (
+                "Module validé — en attente de délivrance par l'administration."
+                if (is_auth and module_passed)
+                else f"Validez le module « {mod['title']} » (≥ {core.PASS} %) pour débloquer cette attestation."
+                if is_auth
+                else f"Connectez-vous et validez la formation (≥ {core.PASS} %) pour débloquer votre certificat officiel."
             ),
             "note": (
                 "Attestation de module prête au téléchargement."
                 if unlocked
-                else "Attestation générée par l'administrateur après validation du module."
+                else "Verrouillé : attestation délivrée par l'administration après validation du module."
             ),
         })
         if unlocked and uid:
@@ -209,6 +219,9 @@ def build_cert_context(user=None, uid=None):
         "cert_default_date": default_date,
         "cert_tracks": tracks,
         "cert_final_unlocked": final_unlocked,
+        "cert_any_unlocked": bool(final_unlocked or module_links),
+        "cert_passed_count": passed_modules_count,
+        "cert_total_modules": total_modules,
         "cert_module_links": module_links,
     }
 
@@ -732,14 +745,14 @@ PAGE = "{% set page_title = ('Quiz · ' ~ modules[quiz.module].title) if quiz el
         <div class="form-grid-2">
           <div class="field">
             <label for="cert-name">Nom complet</label>
-            <input class="input" id="cert-name" type="text" value="{{cert_default_name}}" placeholder="Votre nom complet"{% if user %} readonly aria-describedby="cert-lock-hint"{% endif %}>
+            <input class="input" id="cert-name" type="text" value="{{cert_default_name}}" placeholder="Attribué depuis votre compte" readonly aria-describedby="cert-lock-hint">
           </div>
           <div class="field">
             <label for="cert-date">Date d'obtention</label>
-            <input class="input" id="cert-date" type="text" value="{{cert_default_date}}" placeholder="26 décembre 2026"{% if user %} readonly aria-describedby="cert-lock-hint"{% endif %}>
+            <input class="input" id="cert-date" type="text" value="{{cert_default_date}}" placeholder="Attribuée à la délivrance" readonly aria-describedby="cert-lock-hint">
           </div>
         </div>
-        {% if user %}<p class="field-hint" id="cert-lock-hint">Le nom vient de votre compte et la date est fixée à la délivrance.</p>{% endif %}
+        <p class="field-hint" id="cert-lock-hint">Le nom vient de votre compte et la date est fixée à la délivrance.</p>
         <div class="field">
           <label for="cert-track">Parcours certifié</label>
           <select class="input" id="cert-track">
@@ -752,19 +765,24 @@ PAGE = "{% set page_title = ('Quiz · ' ~ modules[quiz.module].title) if quiz el
                     data-locked="{{tr.locked}}"
                     data-date="{{tr.date}}"
                     data-button="{{tr.button}}"
+                    data-lock-reason="{{tr.lock_reason}}"
                     data-note="{{tr.note}}">{{tr.label}}</option>
             {% endfor %}
           </select>
         </div>
         {% set cert_unlocked = cert_tracks[0].locked == '0' %}
-        <a class="btn btn-lg btn-block" id="cert-download-btn" href="{{cert_tracks[0].href}}">
+        <a class="btn btn-lg btn-block{{' is-locked' if user and not cert_unlocked else ''}}" id="cert-download-btn" data-authenticated="{{'1' if user else '0'}}" {% if cert_unlocked or not user %}href="{{cert_tracks[0].href}}" aria-disabled="false"{% else %}aria-disabled="true" tabindex="-1"{% endif %}>
           <svg id="cert-btn-icon-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"{% if not cert_unlocked %} hidden{% endif %}>
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
-          <span id="cert-btn-label">{{'Télécharger le certificat (PDF)' if cert_unlocked else 'Commencer le cours pour avoir votre certificat'}}</span>
-          <svg id="cert-btn-icon-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"{% if cert_unlocked %} hidden{% endif %}>
+          <svg id="cert-btn-icon-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"{% if not user or cert_unlocked %} hidden{% endif %}>
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          <span id="cert-btn-label">{{cert_tracks[0].button}}</span>
+          <svg id="cert-btn-icon-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"{% if user or cert_unlocked %} hidden{% endif %}>
             <line x1="5" y1="12" x2="19" y2="12"></line>
             <polyline points="12 5 19 12 12 19"></polyline>
           </svg>
@@ -783,8 +801,8 @@ PAGE = "{% set page_title = ('Quiz · ' ~ modules[quiz.module].title) if quiz el
 
       <div class="panel-card">
         <h3>Aperçu de votre certificat</h3>
-        <div class="cert-preview-well">
-          <div class="cert-paper" aria-label="Aperçu du certificat officiel ENSET">
+        <div class="cert-preview-well{{' is-locked' if not cert_unlocked else ''}}" id="cert-preview-well" data-any-unlocked="{{'1' if cert_any_unlocked else '0'}}"{% if cert_any_unlocked %} data-real-name="{{cert_default_name|upper}}"{% endif %}>
+          <div class="cert-paper{{' is-locked' if not cert_unlocked else ''}}" id="cert-paper" aria-label="Aperçu du certificat officiel ENSET">
             <div class="cert-paper-inner">
               """ + CORNER_FLOURISH_SVG.format(pos="tl") + CORNER_FLOURISH_SVG.format(pos="tr") + CORNER_FLOURISH_SVG.format(pos="bl") + CORNER_FLOURISH_SVG.format(pos="br") + """
               <div class="cert-logo-mini">
@@ -793,16 +811,37 @@ PAGE = "{% set page_title = ('Quiz · ' ~ modules[quiz.module].title) if quiz el
               <h4 class="cert-paper-title">CERTIFICAT DE RÉUSSITE</h4>
               <div class="cert-paper-sub" id="cert-preview-track">{{cert_tracks[0].subtitle}}</div>
               <p class="cert-paper-award">Décerné à</p>
-              <div class="cert-paper-name" id="cert-preview-name">{{cert_default_name|upper}}</div>
+              <div class="cert-paper-name" id="cert-preview-name">{{cert_default_name|upper if cert_unlocked else '•••••••• ••••••••'}}</div>
               <p class="cert-paper-text" id="cert-preview-desc">{{cert_tracks[0].desc}}</p>
-              <div class="cert-paper-date" id="cert-preview-date">{{cert_default_date}}</div>
-              <div class="cert-paper-foot">
+              <div class="cert-paper-date" id="cert-preview-date">{{cert_tracks[0].date if cert_unlocked else 'NON DÉLIVRÉ'}}</div>
+              {% if cert_any_unlocked %}
+              <div class="cert-paper-foot" id="cert-preview-foot"{% if not cert_unlocked %} hidden{% endif %}>
                 <div class="cert-sign"><strong>La Direction</strong>ENSET Mohammedia</div>
                 """ + SEAL_SVG + """
                 <div class="cert-sign"><strong>Le Responsable</strong>Formation Python</div>
               </div>
+              {% endif %}
               <div class="cert-id-line" id="cert-preview-id">{{cert_tracks[0].cert_id}}</div>
             </div>
+            <div class="cert-watermark" id="cert-watermark" aria-hidden="true"{% if cert_unlocked %} hidden{% endif %}>
+              <span>SPÉCIMEN · NON VALIDE</span>
+              <span>SPÉCIMEN · NON VALIDE</span>
+              <span>SPÉCIMEN · NON VALIDE</span>
+              <span>SPÉCIMEN · NON VALIDE</span>
+              <span>SPÉCIMEN · NON VALIDE</span>
+              <span>SPÉCIMEN · NON VALIDE</span>
+            </div>
+          </div>
+          <div class="cert-lock-overlay" id="cert-lock-overlay"{% if cert_unlocked %} hidden{% endif %}>
+            <div class="cert-lock-badge-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+            </div>
+            <strong>Certificat verrouillé</strong>
+            <p id="cert-lock-reason">{{cert_tracks[0].lock_reason}}</p>
+            {% if user %}<span class="badge badge-neutral">{{cert_passed_count}} / {{cert_total_modules}} modules validés</span>{% endif %}
           </div>
         </div>
       </div>

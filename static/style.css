@@ -1446,6 +1446,8 @@ main.page-admin {
 
 /* Official Paper Certificate Preview */
 .cert-preview-well {
+  position: relative;
+  overflow: hidden;
   flex: 1;
   background: var(--surface-inset);
   border: 1px solid var(--line);
@@ -1459,6 +1461,7 @@ main.page-admin {
 
 .cert-paper {
   position: relative;
+  overflow: hidden;
   width: 100%;
   max-width: 390px;
   background: #fffdf8;
@@ -1468,6 +1471,116 @@ main.page-admin {
   border-radius: 3px;
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22);
   text-align: center;
+}
+
+.cert-paper.is-locked {
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+.cert-paper.is-locked .cert-paper-inner {
+  filter: blur(6px) grayscale(0.4);
+  opacity: 0.48;
+}
+
+.cert-watermark {
+  position: absolute;
+  inset: -40%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  align-content: center;
+  gap: 28px 18px;
+  transform: rotate(-28deg);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 2;
+}
+
+.cert-watermark span {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: rgba(15, 23, 42, 0.22);
+  white-space: nowrap;
+  text-align: center;
+}
+
+.cert-lock-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 22px;
+  text-align: center;
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+.cert-lock-overlay[hidden],
+.cert-watermark[hidden] {
+  display: none !important;
+}
+
+.cert-lock-badge-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--brand-text);
+  box-shadow: var(--shadow-xs);
+}
+
+.cert-lock-badge-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.cert-lock-overlay strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--hero-title);
+}
+
+.cert-lock-overlay p {
+  margin: 0;
+  max-width: 290px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+#cert-download-btn.is-locked[aria-disabled="true"] {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--mute);
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+#cert-download-btn.is-locked[aria-disabled="true"]:hover,
+#cert-download-btn.is-locked[aria-disabled="true"]:active {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--mute);
+  transform: none;
+}
+
+@media print {
+  .cert-preview-well.is-locked {
+    display: none !important;
+  }
 }
 
 .cert-paper-inner {
