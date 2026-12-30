@@ -1,4 +1,4 @@
-"""Cours, corrections expliquées et leurs pages."""
+"""Cours, synthèses de résultats et leurs pages."""
 from flask import abort, g, render_template_string
 from apprenda import core
 
@@ -12,14 +12,6 @@ LESSONS = {
 "cf": [("Dériver", "La dérivée mesure la vitesse de variation.", "(x²)' = 2x\n(u·v)' = u'v + uv'"),
        ("Intégrer", "La primitive est l'opération inverse de la dérivée.", "∫ 2x dx = x² + C"),
        ("Algèbre", "Développer et factoriser sont deux opérations inverses.", "a² - b² = (a - b)(a + b)")],
-}
-WHY = {
-"py": ["/ renvoie toujours un float.", "Les crochets créent une liste.", "Un tuple ne peut pas être modifié.", "def déclare une fonction.", "None est le retour par défaut.",
-       "*args regroupe les arguments dans un tuple.", "range(5) va de 0 à 4 : 5 valeurs.", "break sort de la boucle, continue passe au tour suivant.", "// est la division entière.", "except intercepte l'erreur levée dans try."],
-"data": ["(2+4+9)/3 = 5.", "La médiane est la valeur centrale triée.", "L'écart type mesure l'éloignement à la moyenne.", "Une valeur extrême tire la moyenne.", "CSV sépare les colonnes dans un fichier texte.",
-         "Un dict associe clé et valeur.", "NaN signale une valeur manquante.", "Une courbe montre la tendance dans le temps.", "L'histogramme compte les valeurs par intervalle.", "Chaque point croise les deux variables."],
-"cf": ["La dérivée de xⁿ est n·xⁿ⁻¹.", "La dérivée du sinus est le cosinus.", "La dérivée de ln(x) est 1/x pour x > 0.", "Règle du produit : exp(x) + x·exp(x).", "La dérivée de x² + C est 2x.",
-       "[x²/2] de 0 à 1 donne 1/2.", "La dérivée de sin est cos.", "(a+b)² = a² + 2ab + b².", "Différence de deux carrés.", "2 + 3 = 5 et 2 × 3 = 6."],
 }
 
 LESSON = """<main id="contenu" class="page-main page-narrow">
@@ -76,21 +68,6 @@ REVIEW = """<main id="contenu" class="page-main page-narrow">
     {% endfor %}
   </div>
   {% endif %}
-  {% if not reveal %}
-  <div class="alert"><span>La correction et les explications ne sont affichées qu'après réussite du module (≥ 70 %). <a href="/u/{{uid}}/lesson/{{a.module}}" style="color:var(--brand-text);font-weight:600;text-decoration:underline">Relire le cours</a></span></div>
-  {% endif %}
-  {% for q in a.qids %}{% set item=bank[q] %}{% set ok=a.answers.get(q)==item.good %}
-  <section class="review-card {{('good' if ok else 'bad') if reveal else ''}}">
-    <span class="badge {{'badge-ok' if reveal and ok else 'badge-warn' if reveal else 'badge-neutral'}}">{{item.skill}}</span>
-    <p style="margin:10px 0 6px"><strong>{{loop.index}}. {{item.text}}</strong></p>
-    {% if reveal %}
-    <p style="margin:0;color:var(--ink-2)">{{'✓ Juste' if ok else '✗ À revoir'}} : {{a.answers.get(q,'aucune réponse')}}</p>
-    <p style="margin:8px 0 0;font-size:13px;color:var(--ink-2)">Bonne réponse : <strong>{{item.good}}</strong><br>Explication : {{why(q)}}</p>
-    {% else %}
-    <p style="margin:0;color:var(--ink-2)">Votre réponse : {{a.answers.get(q,'aucune réponse')}}</p>
-    {% endif %}
-  </section>
-  {% endfor %}
   <div class="quiz-actions">
     <a class="btn btn-alt" href="/u/{{uid}}#modules">← Retour aux modules</a>
     {% if next_module_href %}
@@ -102,11 +79,6 @@ REVIEW = """<main id="contenu" class="page-main page-narrow">
     {% endif %}
   </div>
 </main>"""
-
-
-def why_text(qid):
-    mid = qid.rstrip("0123456789")
-    return WHY[mid][int(qid[len(mid):])]
 
 
 def register(app, head, get_user, foot=""):
@@ -136,7 +108,6 @@ def register(app, head, get_user, foot=""):
         user = get_user(uid)
         a = next((a for a in user["attempts"] if a["id"] == aid and a["done"]), None) or abort(404)
         mid = a["module"]
-        reveal = g.me["role"] == "admin" or core.passed(user, mid)
         points_got, points_total = core.attempt_points(a)
         skill_cards = []
         for s_name, pair in (a.get("skills") or {}).items():
@@ -161,12 +132,9 @@ def register(app, head, get_user, foot=""):
         if is_last_passed:
             next_module_href = None
         return render_template_string(
-            "{% set page_title = 'Correction · ' ~ title %}" + head + REVIEW + foot,
+            "{% set page_title = 'Résultat · ' ~ title %}" + head + REVIEW + foot,
             uid=uid,
             a=a,
-            reveal=reveal,
-            why=why_text,
-            bank=core.BANK,
             title=core.MODULES[mid]["title"],
             points_got=points_got,
             points_total=points_total,

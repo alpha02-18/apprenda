@@ -464,7 +464,7 @@ FOOT = """<footer class="site-footer" id="apropos">
       <ul>
         <li><strong>Prérequis :</strong> Python 3.9 ou plus récent installé sur votre poste.</li>
         <li><strong>Validation :</strong> quiz de 5 questions tirées d'une banque de 10 questions par module, seuil de réussite fixé à 70 %, 3 tentatives par module.</li>
-        <li><strong>Cours intégrés :</strong> chaque module dispose d'un rappel synthétique et de corrections expliquées après réussite du module.</li>
+        <li><strong>Cours intégrés :</strong> chaque module dispose d'un rappel synthétique et d'un suivi détaillé par compétence.</li>
         {% if g.me and uid is defined and uid %}
         <li><strong>Calcul formel :</strong> <a href="/u/{{uid}}/sympy" style="color:var(--brand-text);text-decoration:underline">Ouvrir l'atelier interactif</a>.</li>
         {% endif %}
@@ -868,14 +868,14 @@ PAGE = "{% set page_title = ('Quiz · ' ~ modules[quiz.module].title) if quiz el
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>Module</th><th>Score</th><th>Correction</th></tr>
+              <tr><th>Module</th><th>Score</th><th>Résultat</th></tr>
             </thead>
             <tbody>
               {% for a in done|reverse %}
               <tr>
                 <td><strong>{{modules[a.module].title}}</strong><br><small style="color:var(--mute)">{{a.date}}</small></td>
                 <td><span class="badge {{'badge-ok' if a.passed else 'badge-warn'}}">{{a.score|num}} %</span></td>
-                <td><a class="table-link" href="/u/{{uid}}/review/{{a.id}}" aria-label="Voir la correction : {{modules[a.module].title}}">Voir</a></td>
+                <td><a class="table-link" href="/u/{{uid}}/review/{{a.id}}" aria-label="Voir le résultat : {{modules[a.module].title}}">Voir</a></td>
               </tr>
               {% else %}
               <tr><td colspan="3" style="color:var(--mute)">Aucun résultat enregistré.</td></tr>
