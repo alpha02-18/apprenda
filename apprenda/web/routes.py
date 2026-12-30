@@ -104,7 +104,6 @@ ACCOUNT = "{% set page_title = 'Mon compte' %}" + HEAD + """<main id="contenu" c
     <dl class="account-list">
       <div><dt>Nom</dt><dd>{{g.me.name}}</dd></div>
       <div><dt>E-mail</dt><dd>{{g.me.email}}</dd></div>
-      <div><dt>Rôle</dt><dd>{{'Administrateur' if g.me.role == 'admin' else 'Apprenant'}}</dd></div>
     </dl>
     {% if g.me.role != 'admin' %}<p class="field-hint account-hint">Ce nom figure sur vos certificats. Une erreur ? <a class="table-link" href="/messages/nouveau">Écrivez à l'administration</a>.</p>{% endif %}
   </section>
