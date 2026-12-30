@@ -31,6 +31,7 @@ def test_mot_de_passe_oublie(monkeypatch):
     sent = []
     verification.RESETS.clear()
     verification.REQUESTS.clear()
+    monkeypatch.setattr(core, "smtp_source", lambda: "env")
     monkeypatch.setattr(core, "deliver", sent.append)
     core.add_user("x", "Test", "t@test.com", "ancien123")
     c = app.test_client()

@@ -349,6 +349,23 @@
       return;
     }
 
+    const editTrigger = ev.target.closest("[data-edit-user]");
+    if (editTrigger) {
+      ev.preventDefault();
+      closePopovers();
+      const modal = document.getElementById("modal-edit-user");
+      const form = document.getElementById("edit-user-form");
+      const nameInput = document.getElementById("edit-user-name");
+      const emailInput = document.getElementById("edit-user-email");
+      if (modal && form && nameInput && emailInput) {
+        form.action = editTrigger.getAttribute("data-edit-user") || "";
+        nameInput.value = editTrigger.getAttribute("data-user-name") || "";
+        emailInput.value = editTrigger.getAttribute("data-user-email") || "";
+        openModal(modal);
+      }
+      return;
+    }
+
     const modalClose = ev.target.closest("[data-modal-close]");
     if (modalClose) {
       ev.preventDefault();

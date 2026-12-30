@@ -108,6 +108,10 @@ CREATE TABLE IF NOT EXISTS message_files (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE module_certificates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE module_locks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE message_threads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE message_batches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
@@ -256,6 +260,13 @@ def _save_json(db, db_path):
 def load_all(db_path):
     if not using_postgres(db_path):
         return _load_json(db_path)
+    try:
+        return _load_postgres()
+    except (psycopg.OperationalError, psycopg.InterfaceError):
+        return _load_postgres()
+
+
+def _load_postgres():
     users = {}
     certs = {}
     with _pg_cursor() as cur:
@@ -417,7 +428,7 @@ def save_all(db, db_path):
             cur.execute("DELETE FROM module_locks")
 
 
-def insert_user(uid, user, db_path):
+def _insert_user(uid, user, db_path):
     with _pg_cursor() as cur:
         cur.execute(
             """
@@ -434,6 +445,25 @@ def insert_user(uid, user, db_path):
                 user.get("cert_date"),
             ),
         )
+
+
+def insert_user(uid, user, db_path):
+    try:
+        _insert_user(uid, user, db_path)
+    except psycopg.errors.UniqueViolation:
+        raise ValueError("Cette adresse e-mail est déjà utilisée.")
+
+
+def _update_user(uid, name, email, db_path):
+    with _pg_cursor() as cur:
+        cur.execute("UPDATE users SET name = %s, email = %s WHERE id = %s", (name, email, uid))
+
+
+def update_user(uid, name, email, db_path):
+    try:
+        _update_user(uid, name, email, db_path)
+    except psycopg.errors.UniqueViolation:
+        raise ValueError("Cette adresse e-mail est déjà utilisée.")
 
 
 def update_password(uid, password_hash, db_path):

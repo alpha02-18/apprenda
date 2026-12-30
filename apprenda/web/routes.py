@@ -1,8 +1,10 @@
 """Web routes, access control (CSRF/RBAC), error handlers, and page views."""
 import secrets
 import uuid
+from urllib.parse import urlsplit
+
 from flask import Response, abort, g, jsonify, redirect, render_template_string, request, session, url_for
-from apprenda import core, database, symbolic, verification
+from apprenda import config, core, database, symbolic, verification
 from apprenda.web.design import (
     BRAND_LOGO_SVG,
     CSRF,
@@ -26,16 +28,16 @@ AUTH = "{% set page_title = 'Créer un compte' if register else 'Connexion' %}" 
       {% if register %}
       <div class="field">
         <label for="auth-name">Nom complet</label>
-        <input class="input" id="auth-name" name="name" autocomplete="name" placeholder="Ex. Mohamed Amine" value="{{form.get('name', '') if form else ''}}" required>
+        <input class="input" id="auth-name" name="name" maxlength="80" autocomplete="name" placeholder="Ex. Mohamed Amine" value="{{form.get('name', '') if form else ''}}" required>
       </div>
       {% endif %}
       <div class="field">
         <label for="auth-email">Adresse e-mail</label>
-        <input class="input" id="auth-email" name="email" type="email" autocomplete="{{'email' if register else 'username'}}" placeholder="nom@exemple.com" value="{{form.get('email', '') if form else ''}}" required>
+        <input class="input" id="auth-email" name="email" maxlength="254" type="email" autocomplete="{{'email' if register else 'username'}}" placeholder="nom@exemple.com" value="{{form.get('email', '') if form else ''}}" required>
       </div>
       <div class="field">
         <label for="auth-password">Mot de passe</label>
-        <input class="input" id="auth-password" name="password" type="password" {% if register %}minlength="8" autocomplete="new-password" placeholder="Minimum 8 caractères"{% else %}autocomplete="current-password" placeholder="Votre mot de passe"{% endif %} required>
+        <input class="input" id="auth-password" name="password" type="password" {% if register %}minlength="8" maxlength="128" autocomplete="new-password" placeholder="Minimum 8 caractères"{% else %}autocomplete="current-password" placeholder="Votre mot de passe"{% endif %} required>
       </div>
       {% if not register %}<p class="auth-forgot"><a href="/forgot">Mot de passe oublié ?</a></p>{% endif %}
       <button type="submit" class="btn btn-lg btn-block" style="margin-top:6px">{{'Créer mon compte' if register else 'Se connecter'}}</button>
@@ -79,7 +81,7 @@ FORGOT = "{% set page_title = 'Mot de passe oublié' %}" + HEAD + """<main id="c
       </div>
       <div class="field">
         <label for="reset-password">Nouveau mot de passe</label>
-        <input class="input" id="reset-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+        <input class="input" id="reset-password" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Minimum 8 caractères" required>
       </div>
       {% else %}
       <div class="field">
@@ -91,6 +93,42 @@ FORGOT = "{% set page_title = 'Mot de passe oublié' %}" + HEAD + """<main id="c
     </form>
     <p class="auth-switch"><a href="/login">Retour à la connexion</a>{% if step == 2 %} • <a href="/forgot">Demander un nouveau code</a>{% endif %}</p>
   </div>
+</main>""" + FOOT
+
+ACCOUNT = "{% set page_title = 'Mon compte' %}" + HEAD + """<main id="contenu" class="page-main page-narrow">
+  <h1 class="mail-title account-title">Mon compte</h1>
+  {% if error %}<div class="alert alert-err" role="alert"><span>{{error}}</span></div>{% endif %}
+  {% if message %}<div class="alert alert-ok" role="status"><span>{{message}}</span></div>{% endif %}
+  <section class="panel-card account-card">
+    <h3>Informations</h3>
+    <dl class="account-list">
+      <div><dt>Nom</dt><dd>{{g.me.name}}</dd></div>
+      <div><dt>E-mail</dt><dd>{{g.me.email}}</dd></div>
+      <div><dt>Rôle</dt><dd>{{'Administrateur' if g.me.role == 'admin' else 'Apprenant'}}</dd></div>
+    </dl>
+    {% if g.me.role != 'admin' %}<p class="field-hint account-hint">Ce nom figure sur vos certificats. Une erreur ? <a class="table-link" href="/messages/nouveau">Écrivez à l'administration</a>.</p>{% endif %}
+  </section>
+  <section class="panel-card account-card">
+    <h3>Changer le mot de passe</h3>
+    <form method="post">""" + CSRF + """
+      <input type="hidden" name="username" value="{{g.me.email}}" autocomplete="username">
+      <div class="field">
+        <label for="acc-current">Mot de passe actuel</label>
+        <input class="input" id="acc-current" name="current" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="form-grid-2">
+        <div class="field">
+          <label for="acc-new">Nouveau mot de passe</label>
+          <input class="input" id="acc-new" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Minimum 8 caractères" required>
+        </div>
+        <div class="field">
+          <label for="acc-confirm">Confirmer le nouveau mot de passe</label>
+          <input class="input" id="acc-confirm" name="confirm" type="password" minlength="8" maxlength="128" autocomplete="new-password" required>
+        </div>
+      </div>
+      <button type="submit" class="btn">Changer le mot de passe</button>
+    </form>
+  </section>
 </main>""" + FOOT
 
 ADMIN = "{% set page_title = 'Administration' %}" + HEAD + """<main id="contenu" class="page-main page-admin">
@@ -331,6 +369,7 @@ ADMIN = "{% set page_title = 'Administration' %}" + HEAD + """<main id="contenu"
                 <div class="actions-cell">
                   <a class="btn btn-alt btn-sm" href="/u/{{k}}/bilan.csv" title="Télécharger le relevé tableur">Relevé</a>
                   <button type="button" class="btn btn-alt btn-sm" data-user-detail="/u/{{k}}/detail" title="Afficher les détails de l'apprenant">Détail</button>
+                  <button type="button" class="btn btn-alt btn-sm" data-edit-user="/admin/{{k}}/edit" data-user-name="{{u.name}}" data-user-email="{{u.email}}" title="Modifier le nom ou l'e-mail de {{u.name}}">Modifier</button>
                   <a class="btn btn-alt btn-sm" href="/messages/nouveau?to={{k}}" title="Écrire à {{u.name}}">Message</a>
                   <form method="post" action="/admin/{{k}}/reset" data-confirm="Réinitialiser les tentatives de {{u.name}} ? Ses résultats seront effacés définitivement." data-confirm-danger>""" + CSRF + """<button type="submit" class="btn btn-alt btn-sm">Réinitialiser</button></form>
                   <form method="post" action="/admin/{{k}}/delete" data-confirm="Supprimer le compte de {{u.name}} ? Cette action est irréversible." data-confirm-danger>""" + CSRF + """
@@ -381,6 +420,32 @@ ADMIN = "{% set page_title = 'Administration' %}" + HEAD + """<main id="contenu"
     </div>
   </section>
   {% endif %}
+
+  <div class="modal-backdrop" id="modal-edit-user" data-modal hidden role="dialog" aria-modal="true" aria-labelledby="title-edit-user">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 id="title-edit-user">Modifier l'apprenant</h3>
+        <button type="button" class="icon-btn" data-modal-close aria-label="Fermer">✕</button>
+      </div>
+      <form method="post" id="edit-user-form">""" + CSRF + """
+        <div class="modal-body">
+          <div class="field">
+            <label for="edit-user-name">Nom complet</label>
+            <input class="input" id="edit-user-name" name="name" maxlength="80" autocomplete="off" required>
+            <p class="field-hint">En lettres latines, tel qu'il apparaîtra sur les certificats.</p>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="edit-user-email">Adresse e-mail</label>
+            <input class="input" id="edit-user-email" name="email" type="email" maxlength="254" autocomplete="off" required>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-alt btn-sm" data-modal-close>Annuler</button>
+          <button type="submit" class="btn btn-sm">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </main>""" + FOOT
 
 ADMIN_BILAN = "{% set page_title = 'Bilan' %}" + HEAD + """<main id="contenu" class="page-main page-admin">
@@ -642,12 +707,38 @@ def download(data, mime, name):
     return Response(data, mimetype=mime, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+CSP = "; ".join((
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+))
+RETURN_ENDPOINTS = {
+    "inbox", "conversation", "compose", "sent_batch", "account", "dashboard", "lesson", "quiz", "review",
+    "sympy_lab", "admin", "admin_bilan",
+}
+
+
 def register_routes(app):
     @app.after_request
     def security_headers(response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Content-Security-Policy", CSP)
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if config.cookie_secure():
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        if request.endpoint == "static":
+            if "v" in request.args and response.status_code == 200:
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif session.get("uid"):
+            response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     @app.errorhandler(400)
@@ -680,6 +771,17 @@ def register_routes(app):
             active_nav="",
         ), 404
 
+    @app.errorhandler(405)
+    def handle_405(err):
+        body = render_template_string(
+            ERROR_PAGE,
+            code=405,
+            title="Action impossible",
+            desc="Cette adresse ne s'ouvre pas directement. Revenez à l'accueil et utilisez les boutons de la page.",
+            active_nav="",
+        )
+        return body, 405, {"Allow": ", ".join(err.valid_methods or ())}
+
     @app.errorhandler(413)
     def handle_413(_err):
         return render_template_string(
@@ -708,6 +810,9 @@ def register_routes(app):
         if request.endpoint is not None or session.get("uid"):
             g.db = core.load()
             g.me = g.db["users"].get(session.get("uid"))
+            if g.me and session.get("stamp") != core.password_stamp(g.me):
+                g.me = None
+                session.pop("uid", None)
         if request.method == "POST":
             sent_csrf = request.form.get("csrf", "").encode()
             expected_csrf = session["csrf"].encode()
@@ -718,6 +823,8 @@ def register_routes(app):
         if request.endpoint in ("signin", "register", "confirm_email", "forgot", "reset_password", "home"):
             return
         if not g.me:
+            if request.method == "GET" and request.endpoint in RETURN_ENDPOINTS:
+                session["next"] = request.full_path.rstrip("?")
             return redirect(url_for("signin"))
         uid = (request.view_args or {}).get("uid")
         is_admin = g.me["role"] == "admin"
@@ -728,13 +835,28 @@ def register_routes(app):
         if is_admin and request.endpoint in ("begin", "quiz"):
             abort(403)
 
+    def return_path(uid, user):
+        target = session.get("next") or ""
+        path = urlsplit(target).path
+        if user["role"] == "admin":
+            allowed = ("/admin", "/messages", "/compte", "/u/")
+        else:
+            allowed = (f"/u/{uid}", "/messages", "/compte")
+        matches = any(path == a.rstrip("/") or path.startswith(a.rstrip("/") + "/") for a in allowed)
+        return target if matches and not target.startswith("//") else "/app"
+
     def open_session(uid):
+        user = core.load()["users"][uid]
+        target = return_path(uid, user)
         session.clear()
         session["uid"] = uid
-        return redirect("/app")
+        session["stamp"] = core.password_stamp(user)
+        return redirect(target)
 
     @app.route("/login", methods=["GET", "POST"])
     def signin():
+        if request.method == "GET" and g.me:
+            return redirect("/app")
         error = None
         if request.method == "POST":
             email = request.form.get("email", "")
@@ -779,11 +901,15 @@ def register_routes(app):
 
     @app.route("/register", methods=["GET", "POST"])
     def register():
+        if request.method == "GET" and g.me:
+            return redirect("/app")
         error = None
         if request.method == "POST":
             fields = [request.form.get(k, "") for k in ("name", "email", "password")]
             try:
                 if core.smtp_source():
+                    core.check_new_user(*fields, g.db)
+                    verification.check_sender(request.remote_addr or "")
                     session["pending"] = verification.start(*fields)
                     return redirect(url_for("confirm_email"))
                 # Sans SMTP configuré, aucun code ne peut être envoyé.
@@ -814,6 +940,9 @@ def register_routes(app):
         error = None
         if request.method == "POST":
             try:
+                if not core.smtp_source():
+                    raise ValueError("L'envoi d'e-mails est indisponible. Contactez l'administration de la formation.")
+                verification.check_sender(request.remote_addr or "")
                 session["reset"] = verification.start_reset(request.form.get("email", ""))
                 return redirect(url_for("reset_password"))
             except ValueError as e:
@@ -835,6 +964,34 @@ def register_routes(app):
             except ValueError as e:
                 error = str(e)
         return render_template_string(FORGOT, step=2, error=error, active_nav="")
+
+    @app.route("/compte", methods=["GET", "POST"])
+    def account():
+        error = None
+        if request.method == "POST":
+            current, new = request.form.get("current", ""), request.form.get("password", "")
+            email, ip = g.me["email"], request.remote_addr or ""
+            try:
+                if core.login_retry_after(email, ip):
+                    raise ValueError("Trop d'essais. Réessayez dans quelques minutes.")
+                if not core.verify_password(g.me, current):
+                    core.record_login_failure(email, ip)
+                    raise ValueError("Le mot de passe actuel est incorrect.")
+                if new != request.form.get("confirm", ""):
+                    raise ValueError("Les deux nouveaux mots de passe sont différents.")
+                if new == current:
+                    raise ValueError("Choisissez un mot de passe différent de l'actuel.")
+                core.check_password(new)
+                core.set_password(session["uid"], new)
+                core.unlock_login(email)
+                session["stamp"] = core.password_stamp(core.load()["users"][session["uid"]])
+                session["message"] = "Mot de passe modifié. Vos autres appareils ont été déconnectés."
+                return redirect("/compte")
+            except ValueError as e:
+                error = str(e)
+        return render_template_string(
+            ACCOUNT, error=error, message=session.pop("message", None), active_nav="compte"
+        )
 
     @app.post("/logout")
     def logout():
@@ -870,7 +1027,7 @@ def register_routes(app):
 
     @app.route("/admin", methods=["GET", "POST"])
     def admin():
-        error = None
+        error = session.pop("admin_error", None) if request.method == "GET" else None
         if request.method == "POST":
             name = request.form.get("name", "")
             email = request.form.get("email", "")
@@ -938,10 +1095,18 @@ def register_routes(app):
             abort(404)
         if action == "certify":
             total, sent = core.certify_module(mid)
-            session["message"] = (
-                f"{total} nouveaux certificats générés : {sent} envoyés par e-mail, "
-                f"{total - sent} en attente d'envoi."
-            )
+            title = core.MODULES[mid]["title"]
+            if not total:
+                session["message"] = f"Aucune nouvelle attestation à générer pour « {title} »."
+            else:
+                done = "1 attestation générée" if total == 1 else f"{total} attestations générées"
+                if sent is None:
+                    detail = "L'envoi par e-mail est en cours."
+                elif sent == total:
+                    detail = "Envoi par e-mail terminé."
+                else:
+                    detail = f"{total - sent} en attente d'envoi."
+                session["message"] = f"{done} pour « {title} ». {detail}"
         else:
             core.set_lock(mid, action == "lock")
             verb = "verrouillé" if action == "lock" else "ouvert"
@@ -954,6 +1119,22 @@ def register_routes(app):
         if mid not in user.get("module_certs", {}):
             abort(404)
         return download(core.certificate_pdf(user, mid), "application/pdf", f"certificat-{mid}.pdf")
+
+    @app.post("/admin/<uid>/edit")
+    def edit_learner(uid):
+        target = core.learners(g.db).get(uid)
+        if not target:
+            abort(404)
+        try:
+            clean_name, clean_email = core.update_user(
+                uid,
+                request.form.get("name", ""),
+                request.form.get("email", ""),
+            )
+            session["message"] = f"Compte mis à jour : {clean_name} ({clean_email})."
+        except ValueError as e:
+            session["admin_error"] = str(e)
+        return redirect("/admin#apprenants")
 
     @app.post("/admin/<uid>/<action>")
     def manage(uid, action):

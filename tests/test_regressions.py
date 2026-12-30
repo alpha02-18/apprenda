@@ -100,8 +100,8 @@ def test_send_pending_disconnected_and_missing_to(isolate_runtime, monkeypatch):
     (isolate_runtime / "smtp.json").write_text("{corrupt", "utf-8")
     assert core.gmail_address() is None
 
-    monkeypatch.setattr(core, "gmail_address", lambda: "sender@gmail.com")
-    monkeypatch.setattr(core, "deliver", lambda msg: (_ for _ in ()).throw(ValueError("nope")))
+    monkeypatch.setattr(core, "smtp_source", lambda: "env")
+    monkeypatch.setattr(core, "mail_session", lambda: (_ for _ in ()).throw(ValueError("nope")))
     sent, failed = core.send_pending()
     assert (sent, failed) == (0, 1)
 

@@ -1,5 +1,6 @@
 """ENSET Mohammedia — Plateforme de formation Python (Flask application factory)."""
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 from apprenda import config, database
 from apprenda.web import design, home, learning, messages, routes
 
@@ -16,6 +17,8 @@ def create_app():
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=config.cookie_secure(),
     )
+    if config.trust_proxy():
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     app.teardown_appcontext(database.close_conn)
 
     routes.register_routes(app)

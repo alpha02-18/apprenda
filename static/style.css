@@ -3806,3 +3806,49 @@ main.page-mail {
     width: 94%;
   }
 }
+
+
+/* ==================== MON COMPTE ==================== */
+.account-title {
+  margin-bottom: 18px;
+}
+
+.account-card {
+  margin-bottom: 16px;
+}
+
+.account-card .btn {
+  align-self: flex-start;
+}
+
+.account-list {
+  margin: 0;
+}
+
+.account-list div {
+  display: flex;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.account-list div:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.account-list dt {
+  flex: 0 0 90px;
+  color: var(--mute);
+}
+
+.account-list dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.account-hint {
+  margin: 8px 0 0;
+}

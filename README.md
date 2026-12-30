@@ -27,13 +27,14 @@ apprenda/
     home.py             # Public home route (`/`) and shared Jinja context
     messages.py         # `/messages` pages for learners and admins
     learning.py         # Lessons, explanations, and `/u/<uid>/lesson`, `/u/<uid>/review`
-    routes.py           # Guard/CSRF/RBAC, auth, dashboard, quiz, downloads, admin, SMTP, error pages
+    routes.py           # Account page, Guard/CSRF/RBAC, auth, dashboard, quiz, downloads, admin, SMTP, error pages
 tests/
   conftest.py           # Autouse isolation fixture (forces temp JSON DB & clears SMTP env)
   test_admin.py
   test_auth.py
   test_database.py
   test_messages.py
+  test_quality.py
   test_regressions.py
   test_scenario.py
 ```
@@ -57,6 +58,8 @@ Copy `.env.example` to `.env` and fill in your values (never commit `.env`):
 - **SMTP / Gmail**: create an App Password after enabling 2-Step Verification at <https://myaccount.google.com/apppasswords>, then fill `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM` in `.env`. The app never asks for these in the interface. Without them, certificate emails are saved to `outbox/` and messages stay available in the in-app Messagerie only.
 - **Links in emails**: set `APP_URL` to the public address of the site to add a "Répondre" button to emails (optional).
 
+- **Server**: `HOST` and `PORT` choose the address. Set `TRUST_PROXY=1` only behind a reverse proxy, so login limits use the visitor's real IP.
+
 ## Messagerie
 
 - Admins write to one learner, several learners, a group (progress or module) or everyone. Each learner gets a private conversation, plus an email copy when the option is checked.
@@ -70,6 +73,8 @@ Copy `.env.example` to `.env` and fill in your values (never commit `.env`):
 ```powershell
 python app.py
 ```
+
+The app runs on Waitress, a production server that works on Windows and Linux. With `FLASK_DEBUG=1` it uses the Flask development server instead.
 
 Open `http://127.0.0.1:5000`. On first run, `core.init_app_data()` creates the PostgreSQL schema (`users`, `attempts`, `module_certificates`, `module_locks`, `message_threads`, `messages`, `message_batches`, `message_files`) and ensures an initial admin account exists (`ADMIN_EMAIL` / `admin@example.com`, password printed once unless `ADMIN_PASSWORD` is set). No demo learner accounts are seeded.
 
@@ -86,4 +91,7 @@ python -m pytest -v
 - Keep `.env`, `secret.key`, `data.json`, `messages.json`, `uploads/`, and `outbox/` out of Git.
 - If secrets or runtime files were previously committed in Git history, untrack them with `git rm --cached` and rotate `SECRET_KEY`, database password, and Gmail App Password.
 - Login attempt rate limiting is enabled (5 failed attempts per account/IP, 10 per email, 20 per IP within 15 minutes).
-- Before public deployment: enable HTTPS (`COOKIE_SECURE=1`), use a shared rate-limit store if running multiple workers, and serve behind a production WSGI server.
+- Changing or resetting a password signs out every other session of that account.
+- Pages are sent with a Content Security Policy. Scripts must stay in `static/`, inline scripts are blocked.
+- Calculations in the SymPy lab run in a separate process with an 8 second limit.
+- Before public deployment: enable HTTPS and set `COOKIE_SECURE=1`. Keep a single server process: login limits and email codes are held in memory.

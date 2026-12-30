@@ -287,21 +287,12 @@ HEAD = """<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{% if page_title %}{{page_title}} · {% endif %}ENSET Mohammedia · Formation Python</title>
   <meta name="description" content="Formation Python en ligne de l'ENSET Mohammedia : cours, quiz et certificats.">
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="{{asset('favicon.svg')}}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css">
-  <script>
-    (function(){
-      var t = null;
-      try { t = localStorage.getItem('theme'); } catch (e) {}
-      if (t !== 'dark' && t !== 'light') {
-        t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
-      }
-      document.documentElement.dataset.theme = t;
-    })();
-  </script>
+  <link rel="stylesheet" href="{{asset('style.css')}}">
+  <script src="{{asset('theme.js')}}"></script>
 </head>
 <body>
 {% set is_admin_nav = g.me and g.me.role == 'admin' %}
@@ -394,6 +385,7 @@ HEAD = """<!doctype html>
           <div style="font-size:12px;color:var(--mute);margin:0 0 8px;padding:0 10px;word-break:break-all">{{g.me.email}}</div>
           <a class="popover-item" href="/app">Mon espace</a>
           <a class="popover-item" href="/messages">Messagerie</a>
+          <a class="popover-item" href="/compte">Mon compte</a>
           <form method="post" action="/logout">""" + CSRF + """<button type="submit" class="popover-item danger">Déconnexion</button></form>
           {% else %}
           <div class="popover-head"><span>Votre espace</span></div>
@@ -543,7 +535,7 @@ FOOT = """<footer class="site-footer" id="apropos">
   </div>
 </div>
 
-<script src="/static/app.js"></script>
+<script src="{{asset('app.js')}}"></script>
 </body>
 </html>
 """
@@ -719,7 +711,7 @@ PAGE = "{% set page_title = ('Quiz · ' ~ modules[quiz.module].title) if quiz el
         {% if card.can_quiz and card.status_raw == 'ouvert' %}
         <details class="seed-details">
           <summary>Code d'examen personnalisé (facultatif)</summary>
-          <input class="input" name="seed" form="start-{{card.mid}}" placeholder="Ex. EXAM-2026">
+          <input class="input" name="seed" form="start-{{card.mid}}" maxlength="40" placeholder="Ex. EXAM-2026" aria-label="Code d'examen pour {{card.title}}">
         </details>
         {% endif %}
         {% elif user and card.status_raw == 'verrouillé' and card.requires_title %}

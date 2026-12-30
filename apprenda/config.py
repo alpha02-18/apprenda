@@ -33,6 +33,19 @@ def app_url():
     return url if url.startswith(("http://", "https://")) else ""
 
 
+def trust_proxy():
+    return (os.getenv("TRUST_PROXY") or "0").strip().lower() in ("1", "true", "yes")
+
+
+def server_address():
+    host = (os.getenv("HOST") or "127.0.0.1").strip()
+    try:
+        port = int((os.getenv("PORT") or "5000").strip())
+    except ValueError:
+        port = 5000
+    return host, port
+
+
 def debug_mode():
     return (os.getenv("FLASK_DEBUG") or "0").strip().lower() in ("1", "true", "yes")
 
