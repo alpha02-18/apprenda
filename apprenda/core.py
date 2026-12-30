@@ -1,4 +1,4 @@
-import csv, io, json, math, os, random, secrets, smtplib, ssl, threading, time, unicodedata, uuid
+import csv, functools, hashlib, io, json, math, os, random, re, secrets, smtplib, ssl, threading, time, unicodedata, uuid
 from contextlib import contextmanager
 from datetime import datetime
 from email import message_from_bytes, policy
@@ -61,42 +61,63 @@ def save(db):
     database.save_all(db, DB)
 
 
+NAME_MAX, EMAIL_MAX, PASSWORD_MIN, PASSWORD_MAX, SEED_MAX = 80, 254, 8, 128, 40
+_EMAIL_RE = re.compile(r"[^\s@,;:<>()\[\]\"\\]+@[^\s@,;:<>()\[\]\"\\.]+(\.[^\s@,;:<>()\[\]\"\\.]+)+")
+
+
 def _valid_email(email):
-    local, sep, domain = email.partition("@")
-    return bool(
-        sep
-        and local
-        and domain
-        and " " not in email
-        and "@" not in domain
-        and "." in domain
-        and not domain.startswith(".")
-        and not domain.endswith(".")
-    )
+    return len(email) <= EMAIL_MAX and bool(_EMAIL_RE.fullmatch(email))
+
+
+def _printable_on_certificate(name):
+    try:
+        name.encode("cp1252")
+    except UnicodeEncodeError:
+        return False
+    return name.isprintable()
+
+
+def check_password(password):
+    if len(password or "") < PASSWORD_MIN:
+        raise ValueError(f"Le mot de passe doit contenir au moins {PASSWORD_MIN} caractères.")
+    if len(password) > PASSWORD_MAX:
+        raise ValueError(f"Le mot de passe est limité à {PASSWORD_MAX} caractères.")
 
 
 _USER_LOCK = threading.RLock()
+
+
+def _serialized(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        with _USER_LOCK:
+            return func(*args, **kwargs)
+    return wrapper
 
 
 def _name_key(name):
     return " ".join(_fold(name).split())
 
 
-def check_new_user(name, email, password=None, db=None):
+def check_new_user(name, email, password=None, db=None, exclude_uid=None):
     db = db if db is not None else load()
     clean_name = " ".join((name or "").split())
     clean_email = (email or "").strip().lower()
     if not clean_name:
         raise ValueError("Le nom est obligatoire.")
+    if len(clean_name) > NAME_MAX:
+        raise ValueError(f"Le nom est limité à {NAME_MAX} caractères.")
+    if not _printable_on_certificate(clean_name):
+        raise ValueError("Écrivez votre nom en lettres latines, comme il apparaîtra sur le certificat.")
     name_k = _name_key(clean_name)
-    if any(_name_key(u.get("name")) == name_k for u in db["users"].values()):
+    if any(k != exclude_uid and _name_key(u.get("name")) == name_k for k, u in db["users"].items()):
         raise ValueError("Ce nom est déjà utilisé.")
     if not _valid_email(clean_email):
         raise ValueError("Adresse e-mail invalide.")
-    if any(u["email"] == clean_email for u in db["users"].values()):
+    if any(k != exclude_uid and u["email"] == clean_email for k, u in db["users"].items()):
         raise ValueError("Cette adresse e-mail est déjà utilisée.")
-    if password is not None and len(password) < 8:
-        raise ValueError("Le mot de passe doit contenir au moins 8 caractères.")
+    if password is not None:
+        check_password(password)
     return clean_name, clean_email, password
 
 
@@ -118,6 +139,7 @@ def add_user(uid, name, email, password=None, role="user", password_hash=None):
             save(db)
 
 
+@_serialized
 def set_password(uid, password):
     if database.using_postgres(DB):
         database.update_password(uid, hashed(password), DB)
@@ -129,6 +151,14 @@ def set_password(uid, password):
 
 def hashed(password):
     return generate_password_hash(password, method="pbkdf2:sha256")
+
+
+def password_stamp(user):
+    return hashlib.sha256((user.get("password") or "").encode()).hexdigest()[:16]
+
+
+def verify_password(user, password):
+    return bool(user.get("password") and check_password_hash(user["password"], password or ""))
 
 
 def login(email, password):
@@ -210,6 +240,14 @@ def clear_login_failures(email, ip=""):
             _LOGIN_FAILURES["email"].pop(clean_email, None)
 
 
+def unlock_login(email):
+    clean_email = (email or "").strip().lower()
+    with _LOGIN_LOCK:
+        _LOGIN_FAILURES["email"].pop(clean_email, None)
+        for key in [k for k in _LOGIN_FAILURES["pair"] if k[1] == clean_email]:
+            del _LOGIN_FAILURES["pair"][key]
+
+
 def reset_login_limits():
     """Clear all in-memory login failure counters (used by tests)."""
     with _LOGIN_LOCK:
@@ -221,6 +259,7 @@ def learners(db):
     return {k: u for k, u in db["users"].items() if u.get("role", "user") == "user"}
 
 
+@_serialized
 def reset_attempts(uid):
     """Redonne des tentatives sur les modules non validés."""
     db = load()
@@ -233,6 +272,25 @@ def reset_attempts(uid):
         save(db)
 
 
+@_serialized
+def update_user(uid, name, email):
+    """Update a learner's name and email with full validation and uniqueness checks."""
+    db = load()
+    if uid not in db["users"]:
+        raise KeyError(uid)
+    if db["users"][uid].get("role") == "admin":
+        raise PermissionError("Un administrateur ne peut pas être modifié ici.")
+    clean_name, clean_email, _ = check_new_user(name, email, password=None, db=db, exclude_uid=uid)
+    if database.using_postgres(DB):
+        database.update_user(uid, clean_name, clean_email, DB)
+    else:
+        db["users"][uid]["name"] = clean_name
+        db["users"][uid]["email"] = clean_email
+        save(db)
+    return clean_name, clean_email
+
+
+@_serialized
 def delete_user(uid):
     db = load()
     if uid not in db["users"]:
@@ -240,6 +298,10 @@ def delete_user(uid):
     if db["users"][uid].get("role") == "admin":
         raise PermissionError("Un administrateur ne peut pas être supprimé ici.")
     message_store.delete_threads(DB, uid=uid)
+    target = db["users"][uid]
+    for ident in [target.get("cert"), *(target.get("module_certs") or {}).values()]:
+        if ident:
+            (OUTBOX / f"{ident}.eml").unlink(missing_ok=True)
     if database.using_postgres(DB):
         database.delete_user(uid, DB)
     else:
@@ -303,6 +365,7 @@ def options(attempt, qid):
     return opts
 
 
+@_serialized
 def start(uid, mid, seed=""):
     """Reprend la tentative ouverte, sinon en tire une nouvelle."""
     db = load()
@@ -312,7 +375,12 @@ def start(uid, mid, seed=""):
         return next(a for a in attempts(user, mid) if not a["done"])
     if state != "ouvert":
         raise PermissionError(f"Module {state} : impossible de lancer le quiz.")
-    seed = seed or f"{uid}-{mid}-{len(attempts(user, mid)) + 1}"
+    seed = " ".join((seed or "").split())
+    if len(seed) > SEED_MAX:
+        raise PermissionError(f"Le code d'examen est limité à {SEED_MAX} caractères.")
+    if seed and any(a["seed"] == seed for a in attempts(user, mid)):
+        raise PermissionError("Ce code d'examen a déjà été utilisé pour ce module. Choisissez-en un autre.")
+    seed = seed or f"{mid}-{len(attempts(user, mid)) + 1}-{secrets.token_hex(3)}"
     ids = [q for q in BANK if q.rstrip("0123456789") == mid]
     a = dict(
         id=uuid.uuid4().hex[:8],
@@ -335,14 +403,24 @@ def start(uid, mid, seed=""):
 
 
 def answer(uid, aid, answers, finish=False):
+    a, complete = _record_answers(uid, aid, answers, finish)
+    if complete:
+        certify(uid)
+    return a
+
+
+@_serialized
+def _record_answers(uid, aid, answers, finish):
     db = load()
     user = db["users"][uid]
-    a = next(a for a in user["attempts"] if a["id"] == aid)
+    a = next((a for a in user["attempts"] if a["id"] == aid), None)
+    if a is None:
+        raise PermissionError("Cette tentative n'existe plus.")
     if a["done"]:
         raise PermissionError("Cette tentative est déjà terminée.")
     if a["module"] in db.get("locked", []):
         raise PermissionError("Ce quiz a été verrouillé par l’administrateur.")
-    a["answers"].update({q: v for q, v in answers.items() if q in a["qids"]})
+    a["answers"].update({q: v for q, v in answers.items() if q in a["qids"] and v in BANK[q]["options"]})
     if finish:
         total, got, skills = 0, 0, {}
         for q in a["qids"]:
@@ -366,9 +444,7 @@ def answer(uid, aid, answers, finish=False):
         database.update_attempt(a, DB)
     else:
         save(db)
-    if finish and all(passed(user, m) for m in MODULES):
-        certify(uid)
-    return a
+    return a, finish and all(passed(user, m) for m in MODULES)
 
 
 def feedback(got, total):
@@ -379,22 +455,31 @@ def feedback(got, total):
 
 
 def certify(uid):
-    db = load()
-    user = db["users"][uid]
-    if not all(passed(user, m) for m in MODULES):
-        raise PermissionError("Tous les modules doivent être validés.")
-    if "cert" not in user:
-        user["cert"] = f"CERT-{uuid.uuid4().hex.upper()}"
-        user["cert_date"] = datetime.now().strftime("%d/%m/%Y")
-        if database.using_postgres(DB):
-            database.set_final_cert(uid, user["cert"], user["cert_date"], DB)
-        else:
-            db.setdefault("certs", {})[user["cert"]] = uid
-            save(db)
+    user, created = _issue_final_certificate(uid)
+    if created:
         send_mail(user)
     return user["cert"]
 
 
+@_serialized
+def _issue_final_certificate(uid):
+    db = load()
+    user = db["users"][uid]
+    if not all(passed(user, m) for m in MODULES):
+        raise PermissionError("Tous les modules doivent être validés.")
+    if "cert" in user:
+        return user, False
+    user["cert"] = f"CERT-{uuid.uuid4().hex.upper()}"
+    user["cert_date"] = datetime.now().strftime("%d/%m/%Y")
+    if database.using_postgres(DB):
+        database.set_final_cert(uid, user["cert"], user["cert_date"], DB)
+    else:
+        db.setdefault("certs", {})[user["cert"]] = uid
+        save(db)
+    return user, True
+
+
+@_serialized
 def set_lock(mid, locked):
     if database.using_postgres(DB):
         database.set_lock(mid, locked, DB)
@@ -408,6 +493,12 @@ def set_lock(mid, locked):
 
 def certify_module(mid):
     """Génère et transmet le certificat à tous ceux qui ont réussi le module."""
+    new = _issue_module_certificates(mid)
+    return len(new), _dispatch([_queue_certificate(u, mid) for u in new])
+
+
+@_serialized
+def _issue_module_certificates(mid):
     db = load()
     new = []
     today = datetime.now().strftime("%d/%m/%Y")
@@ -420,9 +511,9 @@ def certify_module(mid):
             if pg:
                 database.insert_module_cert(uid, mid, cert_id, today, DB)
             new.append(u)
-    if not pg:
+    if new and not pg:
         save(db)
-    return len(new), sum(send_mail(u, mid) for u in new)
+    return new
 
 
 def _issued_date(user, mid=None):
@@ -515,12 +606,16 @@ def mail_session():
             current["smtp"].close()
 
 
-def send_mail(user, mid=None):
-    """Envoie par SMTP, sinon met le message en attente dans outbox/."""
+ASYNC_MAIL = True
+_MAIL_LOCK = threading.Lock()
+
+
+def _queue_certificate(user, mid=None):
     cert = user["module_certs"][mid] if mid else user["cert"]
+    subject = f"Votre attestation « {MODULES[mid]['title']} »" if mid else "Votre certificat de réussite"
     msg = EmailMessage()
     msg["From"], msg["To"] = "formation@example.com", user["email"]
-    msg["Subject"] = "Votre certificat de réussite — ENSET Mohammedia"
+    msg["Subject"] = f"{subject} — ENSET Mohammedia"
     msg.set_content(
         f"Bonjour {user['name']},\n\n"
         "Félicitations pour votre réussite ! Vous trouverez votre certificat en pièce jointe.\n\n"
@@ -530,39 +625,53 @@ def send_mail(user, mid=None):
         certificate_pdf(user, mid),
         maintype="application",
         subtype="pdf",
-        filename="certificat.pdf",
+        filename=f"attestation-{mid}.pdf" if mid else "certificat.pdf",
     )
-    if gmail_address():
-        try:
-            deliver(msg)
-            return True
-        except MAIL_ERRORS as e:
-            print("Envoi impossible, message en attente :", type(e).__name__)
     OUTBOX.mkdir(exist_ok=True)
-    (OUTBOX / f"{cert}.eml").write_bytes(bytes(msg))
-    return False
+    path = OUTBOX / f"{cert}.eml"
+    path.write_bytes(bytes(msg))
+    return path
+
+
+def _send_queued(paths):
+    sent = failed = 0
+    if not paths or not smtp_source():
+        return sent, failed
+    with _MAIL_LOCK:
+        try:
+            with mail_session() as send:
+                for path in paths:
+                    if not path.exists():
+                        continue
+                    try:
+                        send(message_from_bytes(path.read_bytes(), policy=policy.default))
+                        path.unlink(missing_ok=True)
+                        sent += 1
+                    except MAIL_ERRORS as e:
+                        print("Envoi impossible, message en attente :", type(e).__name__)
+                        failed += 1
+        except MAIL_ERRORS as e:
+            print("Connexion à la messagerie impossible :", type(e).__name__)
+            failed = len(paths) - sent
+    return sent, failed
+
+
+def _dispatch(paths):
+    if ASYNC_MAIL and paths and smtp_source():
+        threading.Thread(target=_send_queued, args=(paths,), daemon=True).start()
+        return None
+    return _send_queued(paths)[0]
+
+
+def send_mail(user, mid=None):
+    """Met le certificat en file d'attente dans outbox/, puis tente l'envoi."""
+    return _dispatch([_queue_certificate(user, mid)])
 
 
 def send_pending():
-    if not gmail_address():
+    if not OUTBOX.exists():
         return 0, 0
-    sent = failed = 0
-    for f in OUTBOX.glob("*.eml"):
-        try:
-            msg = message_from_bytes(f.read_bytes(), policy=policy.default)
-        except (OSError, ValueError):
-            failed += 1
-            continue
-        to_addr = (msg["To"] or "").strip()
-        if to_addr.endswith("@example.com"):
-            continue  # comptes fictifs
-        try:
-            deliver(msg)
-            f.unlink()
-            sent += 1
-        except MAIL_ERRORS:
-            failed += 1
-    return sent, failed
+    return _send_queued(sorted(OUTBOX.glob("*.eml")))
 
 
 def _csv_safe(value):

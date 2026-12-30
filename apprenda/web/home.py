@@ -24,15 +24,20 @@ def register(app):
 
     @app.context_processor
     def shared():
+        def asset(name):
+            path = Path(app.static_folder, name)
+            return f"/static/{name}?v={int(path.stat().st_mtime)}" if path.exists() else f"/static/{name}"
+
         has_light = Path(app.static_folder, "logo-light.png").exists()
         has_dark = Path(app.static_folder, "logo-dark.png").exists()
         has_legacy = Path(app.static_folder, "logo.png").exists()
         return {
             "info": INFO,
+            "asset": asset,
             "unread_messages": unread_count(),
             "logo": has_light or has_legacy,
-            "logo_light": "/static/logo-light.png" if has_light else ("/static/logo.png" if has_legacy else ""),
-            "logo_dark": "/static/logo-dark.png" if has_dark else ("/static/logo-light.png" if has_light else ("/static/logo.png" if has_legacy else "")),
+            "logo_light": asset("logo-light.png") if has_light else (asset("logo.png") if has_legacy else ""),
+            "logo_dark": asset("logo-dark.png") if has_dark else (asset("logo-light.png") if has_light else (asset("logo.png") if has_legacy else "")),
             "module_icon": _module_icon_svg,
         }
 

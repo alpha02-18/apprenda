@@ -155,9 +155,11 @@ def register(app, head, get_user, foot=""):
         mids = list(core.MODULES.keys())
         idx = mids.index(mid)
         next_mid = mids[idx + 1] if idx + 1 < len(mids) else None
-        passed_mod = g.me["role"] == "admin" or core.passed(user, mid)
+        passed_mod = core.passed(user, mid)
         next_module_href = f"/u/{uid}/lesson/{next_mid}" if (next_mid and passed_mod) else None
-        is_last_passed = bool(not next_mid and passed_mod)
+        is_last_passed = bool(user.get("cert") and passed_mod)
+        if is_last_passed:
+            next_module_href = None
         return render_template_string(
             "{% set page_title = 'Correction · ' ~ title %}" + head + REVIEW + foot,
             uid=uid,

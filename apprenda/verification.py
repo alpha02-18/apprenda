@@ -16,6 +16,20 @@ COOLDOWN = 60      # délai minimal entre deux envois à la même adresse
 PENDING = {}
 
 
+SENDS = {}
+MAX_SENDS_PER_IP = 20
+
+
+def check_sender(ip):
+    now = time.time()
+    for key in [k for k, v in SENDS.items() if now - v[-1] > 3600]:
+        SENDS.pop(key, None)
+    recent = [t for t in SENDS.get(ip, []) if now - t < 3600]
+    if len(recent) >= MAX_SENDS_PER_IP:
+        raise ValueError("Trop de demandes depuis cette connexion. Réessayez dans une heure.")
+    SENDS[ip] = recent + [now]
+
+
 def start(name, email, password):
     """Valide la saisie, envoie le code et renvoie l'identifiant d'attente."""
     name, email, password = core.check_new_user(name, email, password)
@@ -95,6 +109,8 @@ def start_reset(email):
     """Envoie un code si le compte existe. La réponse est la même dans les deux cas."""
     email = (email or "").strip().lower()
     now = time.time()
+    for k in [k for k, v in REQUESTS.items() if now - v[-1] > 3600]:
+        REQUESTS.pop(k, None)
     recent = [t for t in REQUESTS.get(email, []) if now - t < 3600]
     if recent and now - recent[-1] < COOLDOWN or len(recent) >= MAX_PER_HOUR:
         raise ValueError("Trop de demandes. Réessayez plus tard.")
@@ -132,8 +148,7 @@ def start_reset(email):
 
 def reset(key, code, password):
     """Remplace le mot de passe si le code est bon."""
-    if len(password or "") < 8:
-        raise ValueError("Le mot de passe doit contenir au moins 8 caractères.")
+    core.check_password(password)
     p = RESETS.get(key)
     if not p or time.time() - p["sent"] > TTL:
         RESETS.pop(key, None)
@@ -145,3 +160,4 @@ def reset(key, code, password):
         raise ValueError("Code incorrect ou expiré.")
     del RESETS[key]
     core.set_password(p["uid"], password)
+    core.unlock_login(p["email"])

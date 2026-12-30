@@ -57,7 +57,7 @@ def render(name, titles, ident, issued_date=None):
     corner(NAVY, 108)
 
     # Academic institution header
-    text(H - 76, "ENSET MOHAMMEDIA  ·  UNIVERSITÉ HASSAN II DE CASABLANCA", "Helvetica-Bold", 10, SLATE)
+    text(H - 66, "ENSET MOHAMMEDIA  ·  UNIVERSITÉ HASSAN II DE CASABLANCA", "Helvetica-Bold", 10, SLATE)
     text(H - 116, "CERTIFICAT", "Times-Bold", 44, NAVY)
     text(H - 142, "D E   R É U S S I T E", "Times-Roman", 15, NAVY)
     c.setStrokeColor(GOLD)
