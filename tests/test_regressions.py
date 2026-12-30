@@ -106,12 +106,6 @@ def test_send_pending_disconnected_and_missing_to(isolate_runtime, monkeypatch):
     assert (sent, failed) == (0, 1)
 
 
-def test_learning_why_text_handles_multidigit(monkeypatch):
-    monkeypatch.setitem(learning.WHY, "py", learning.WHY["py"] + ["Onzième explication."])
-    assert learning.why_text("py0") == learning.WHY["py"][0]
-    assert learning.why_text("py10") == "Onzième explication."
-
-
 def test_routes_headers_html_and_quiz_edges(isolate_runtime):
     core.add_user("a", "Admin", "admin@test.com", "secret123", "admin")
     core.add_user("u1", "Amine", "amine@test.com", "secret123")
@@ -372,11 +366,14 @@ def test_review_next_module_navigation(isolate_runtime):
     assert 'href="/u/u1#certificat"' in cf_html
 
 
-def test_review_hides_correction_even_after_all_failed_tries(isolate_runtime):
+def test_review_never_displays_correction(isolate_runtime):
+    assert not hasattr(learning, "WHY")
+    assert not hasattr(learning, "why_text")
+
     core.add_user("adm", "Admin", "admin@test.com", "secret123", "admin")
     core.add_user("u1", "Rayan", "rayan@test.com", "secret123")
 
-    failed_ids = []
+    failed_attempts = []
     for idx in range(core.MAX_TRIES):
         att = core.start("u1", "py", f"fail-all-{idx}")
         right_q = min(att["qids"], key=lambda q: core.BANK[q]["weight"])
@@ -385,33 +382,44 @@ def test_review_hides_correction_even_after_all_failed_tries(isolate_runtime):
             for q in att["qids"]
         }
         core.answer("u1", att["id"], replies, finish=True)
-        failed_ids.append(att["id"])
+        failed_attempts.append(att)
 
     assert core.status(core.load()["users"]["u1"], "py") == "épuisé"
 
-    client = app.test_client()
-    _login(client, "rayan@test.com")
-    for aid in (failed_ids[0], failed_ids[-1]):
-        res = client.get(f"/u/u1/review/{aid}")
-        assert res.status_code == 200
-        html = res.get_data(as_text=True)
-        assert "Votre réponse" in html
-        assert "après réussite du module" in html
-        for forbidden in ("Bonne réponse", "Explication", "✓ Juste", "✗ À revoir", "review-card good", "review-card bad"):
+    def _assert_no_correction(html, att):
+        assert "Note pondérée" in html
+        assert "Retour par compétence" in html
+        for forbidden in (
+            "Bonne réponse", "Explication", "Correction", "Corrigé",
+            "✓ Juste", "✗ À revoir", "review-card",
+            *[core.BANK[q]["text"] for q in att["qids"]],
+        ):
             assert forbidden not in html
 
-    # Admin still sees correction for the failed attempt
-    _login(client, "admin@test.com")
-    adm_html = client.get(f"/u/u1/review/{failed_ids[-1]}").get_data(as_text=True)
-    assert "Bonne réponse" in adm_html
-    assert "Explication" in adm_html
+    client = app.test_client()
+    _login(client, "rayan@test.com")
+    dash_html = client.get("/u/u1").get_data(as_text=True)
+    assert "<th>Résultat</th>" in dash_html
+    assert "Correction" not in dash_html
+    assert "corrections expliquées" not in dash_html
 
-    # After reset and passing py, learner sees correction
+    # Failed attempts (even after all 3 tries) never display corrections
+    for att in (failed_attempts[0], failed_attempts[-1]):
+        res = client.get(f"/u/u1/review/{att['id']}")
+        assert res.status_code == 200
+        _assert_no_correction(res.get_data(as_text=True), att)
+
+    # Admin view of failed attempt also never displays corrections
+    _login(client, "admin@test.com")
+    adm_res = client.get(f"/u/u1/review/{failed_attempts[-1]['id']}")
+    assert adm_res.status_code == 200
+    _assert_no_correction(adm_res.get_data(as_text=True), failed_attempts[-1])
+
+    # Passed attempt also never displays corrections
     core.reset_attempts("u1")
     passed_att = core.start("u1", "py", "pass-after-reset")
     core.answer("u1", passed_att["id"], {q: core.BANK[q]["good"] for q in passed_att["qids"]}, finish=True)
     _login(client, "rayan@test.com")
-    pass_html = client.get(f"/u/u1/review/{passed_att['id']}").get_data(as_text=True)
-    assert "Bonne réponse" in pass_html
-    assert "Explication" in pass_html
-    assert "✓ Juste" in pass_html
+    pass_res = client.get(f"/u/u1/review/{passed_att['id']}")
+    assert pass_res.status_code == 200
+    _assert_no_correction(pass_res.get_data(as_text=True), passed_att)

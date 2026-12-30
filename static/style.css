@@ -2003,24 +2003,6 @@ fieldset.question-card {
   color: var(--brand-text);
 }
 
-.review-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-left: 5px solid var(--line);
-  border-radius: 10px;
-  padding: 18px 20px;
-  margin-bottom: 14px;
-  box-shadow: var(--shadow-xs);
-}
-
-.review-card.good {
-  border-left-color: var(--ok);
-}
-
-.review-card.bad {
-  border-left-color: var(--warn);
-}
-
 .admin-hero-bar {
   display: flex;
   flex-wrap: wrap;

@@ -1183,7 +1183,7 @@
                 '<div class="detail-attempt-right">' +
                   '<span class="detail-attempt-score">' + escHtml(scTxt) + '</span>' +
                   '<span class="badge ' + bCls + '">' + escHtml(bTxt) + '</span>' +
-                  (a.review_href ? '<a class="btn btn-alt btn-sm" href="' + escHtml(a.review_href) + '">Corrigé</a>' : '') +
+                  (a.review_href ? '<a class="btn btn-alt btn-sm" href="' + escHtml(a.review_href) + '">Résultat</a>' : '') +
                 '</div>' +
               '</div>';
           });

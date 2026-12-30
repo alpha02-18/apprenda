@@ -143,6 +143,8 @@ def test_new_routes_verifier_sympy_exports_admin_and_outbox(isolate_runtime):
     assert "Acquise" in rev_html
     assert "Module suivant" in rev_html
     assert 'href="/u/u0/lesson/data"' in rev_html
+    assert "Bonne réponse" not in rev_html
+    assert "Explication" not in rev_html
 
     # Admin analytics dashboard, global CSV, and email queue viewer
     _login(client, "admin@test.com", "secret123")
