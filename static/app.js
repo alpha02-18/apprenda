@@ -439,74 +439,129 @@
     const nameInput = document.getElementById("cert-name");
     const dateInput = document.getElementById("cert-date");
     const trackSelect = document.getElementById("cert-track");
+    const previewWell = document.getElementById("cert-preview-well");
+    const certPaper = document.getElementById("cert-paper");
     const previewName = document.getElementById("cert-preview-name");
     const previewDate = document.getElementById("cert-preview-date");
     const previewTrack = document.getElementById("cert-preview-track");
     const previewDesc = document.getElementById("cert-preview-desc");
     const previewId = document.getElementById("cert-preview-id");
+    const previewFoot = document.getElementById("cert-preview-foot");
+    const watermark = document.getElementById("cert-watermark");
+    const lockOverlay = document.getElementById("cert-lock-overlay");
+    const lockReasonEl = document.getElementById("cert-lock-reason");
     const downloadBtn = document.getElementById("cert-download-btn");
     const btnLabel = document.getElementById("cert-btn-label");
     const iconDl = document.getElementById("cert-btn-icon-dl");
+    const iconLock = document.getElementById("cert-btn-icon-lock");
     const iconGo = document.getElementById("cert-btn-icon-go");
     const noteEl = document.getElementById("cert-status-note");
 
     if (!nameInput || !previewName) return;
 
-    function update() {
-      const nameVal = nameInput.value.trim() || "VOTRE NOM";
-      previewName.textContent = nameVal.toUpperCase();
+    const isAuth = Boolean(downloadBtn && downloadBtn.dataset.authenticated === "1");
+    const anyUnlocked = Boolean(previewWell && previewWell.dataset.anyUnlocked === "1");
 
-      if (dateInput && previewDate) {
-        previewDate.textContent = dateInput.value.trim() || "—";
+    function setHidden(el, hide) {
+      if (!el) return;
+      if (hide) el.setAttribute("hidden", "");
+      else el.removeAttribute("hidden");
+    }
+
+    function update() {
+      if (!trackSelect) return;
+      const opt = trackSelect.options[trackSelect.selectedIndex];
+      if (!opt) return;
+
+      const href = opt.dataset.href || "";
+      const locked = opt.dataset.locked === "1";
+
+      if (dateInput && dateInput.readOnly && opt.dataset.date) {
+        dateInput.value = opt.dataset.date;
+      }
+      if (previewTrack) previewTrack.textContent = opt.dataset.subtitle || opt.text;
+      if (previewDesc) {
+        previewDesc.textContent =
+          opt.dataset.desc ||
+          "Pour avoir validé avec succès l'ensemble des modules de la formation Python à l'ENSET Mohammedia.";
+      }
+      if (previewId) {
+        previewId.textContent = opt.dataset.certId || "APERÇU · IDENTIFIANT ATTRIBUÉ À LA RÉUSSITE";
       }
 
-      if (trackSelect) {
-        const opt = trackSelect.options[trackSelect.selectedIndex];
-        if (opt) {
-          if (dateInput && dateInput.readOnly && opt.dataset.date) {
-            dateInput.value = opt.dataset.date;
-            if (previewDate) previewDate.textContent = opt.dataset.date;
-          }
-          if (previewTrack) previewTrack.textContent = opt.dataset.subtitle || opt.text;
-          if (previewDesc) {
-            previewDesc.textContent =
-              opt.dataset.desc ||
-              "Pour avoir validé avec succès l'ensemble des modules de la formation Python à l'ENSET Mohammedia.";
-          }
-          if (previewId) {
-            previewId.textContent = opt.dataset.certId || "APERÇU · IDENTIFIANT ATTRIBUÉ À LA RÉUSSITE";
-          }
-          if (downloadBtn) {
-            const href = opt.dataset.href;
-            const locked = opt.dataset.locked === "1";
-            if (href && !locked) {
-              downloadBtn.setAttribute("href", href);
-              downloadBtn.setAttribute("aria-disabled", "false");
-              downloadBtn.classList.remove("is-locked");
-              if (btnLabel) btnLabel.textContent = opt.dataset.button || "Télécharger le certificat (PDF)";
-              if (iconDl) iconDl.removeAttribute("hidden");
-              if (iconGo) iconGo.setAttribute("hidden", "");
-              if (noteEl) noteEl.textContent = opt.dataset.note || "Certificat officiel prêt au téléchargement.";
-            } else if (href && locked) {
-              downloadBtn.setAttribute("href", href);
-              downloadBtn.setAttribute("aria-disabled", "false");
-              downloadBtn.classList.add("is-locked");
-              if (btnLabel) btnLabel.textContent = opt.dataset.button || "Commencer le cours pour avoir votre certificat";
-              if (iconDl) iconDl.setAttribute("hidden", "");
-              if (iconGo) iconGo.removeAttribute("hidden");
-              if (noteEl) {
-                noteEl.textContent =
-                  opt.dataset.note ||
-                  "Aperçu indicatif : le PDF officiel est délivré après validation (≥ 70 %).";
-              }
-            }
-          }
+      if (previewWell) previewWell.classList.toggle("is-locked", locked);
+      if (certPaper) certPaper.classList.toggle("is-locked", locked);
+      setHidden(watermark, !locked);
+      setHidden(lockOverlay, !locked);
+      if (previewFoot) setHidden(previewFoot, locked);
+
+      if (locked) {
+        previewName.textContent = "•••••••• ••••••••";
+        if (previewDate) previewDate.textContent = "NON DÉLIVRÉ";
+        if (lockReasonEl && opt.dataset.lockReason) {
+          lockReasonEl.textContent = opt.dataset.lockReason;
+        }
+      } else if (anyUnlocked) {
+        const realName = (previewWell && previewWell.dataset.realName) || nameInput.value.trim().toUpperCase() || "VOTRE NOM";
+        previewName.textContent = realName;
+        if (previewDate) previewDate.textContent = opt.dataset.date || (dateInput ? dateInput.value.trim() : "—");
+      }
+
+      if (downloadBtn) {
+        const fallbackLabel = isAuth ? "Télécharger votre certificat" : "Commencer le cours pour avoir votre certificat";
+        if (btnLabel) btnLabel.textContent = opt.dataset.button || fallbackLabel;
+        if (noteEl && opt.dataset.note) noteEl.textContent = opt.dataset.note;
+
+        if (!locked && href) {
+          downloadBtn.setAttribute("href", href);
+          downloadBtn.setAttribute("aria-disabled", "false");
+          downloadBtn.removeAttribute("tabindex");
+          downloadBtn.classList.remove("is-locked");
+          setHidden(iconDl, false);
+          setHidden(iconLock, true);
+          setHidden(iconGo, true);
+        } else if (isAuth) {
+          downloadBtn.removeAttribute("href");
+          downloadBtn.setAttribute("aria-disabled", "true");
+          downloadBtn.setAttribute("tabindex", "-1");
+          downloadBtn.classList.add("is-locked");
+          setHidden(iconDl, true);
+          setHidden(iconLock, false);
+          setHidden(iconGo, true);
+        } else {
+          downloadBtn.setAttribute("href", href || "/app");
+          downloadBtn.setAttribute("aria-disabled", "false");
+          downloadBtn.removeAttribute("tabindex");
+          downloadBtn.classList.remove("is-locked");
+          setHidden(iconDl, true);
+          setHidden(iconLock, true);
+          setHidden(iconGo, false);
         }
       }
     }
 
-    nameInput.addEventListener("input", update);
-    if (dateInput) dateInput.addEventListener("input", update);
+    if (downloadBtn) {
+      downloadBtn.addEventListener("click", function (ev) {
+        if (downloadBtn.getAttribute("aria-disabled") === "true") {
+          ev.preventDefault();
+        }
+      });
+      downloadBtn.addEventListener("contextmenu", function (ev) {
+        if (downloadBtn.getAttribute("aria-disabled") === "true") {
+          ev.preventDefault();
+        }
+      });
+    }
+
+    if (certPaper) {
+      certPaper.addEventListener("contextmenu", function (ev) {
+        if (certPaper.classList.contains("is-locked")) ev.preventDefault();
+      });
+      certPaper.addEventListener("dragstart", function (ev) {
+        if (certPaper.classList.contains("is-locked")) ev.preventDefault();
+      });
+    }
+
     if (trackSelect) trackSelect.addEventListener("change", update);
     update();
   }

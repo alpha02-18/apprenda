@@ -89,7 +89,13 @@ REVIEW = """<main id="contenu" class="page-main page-narrow">
   {% endfor %}
   <div class="quiz-actions">
     <a class="btn btn-alt" href="/u/{{uid}}#modules">← Retour aux modules</a>
+    {% if next_module_href %}
+    <a class="btn" href="{{next_module_href}}">Module suivant →</a>
+    {% elif is_last_passed %}
+    <a class="btn" href="/u/{{uid}}#certificat">Voir mon certificat →</a>
+    {% else %}
     <a class="btn" href="/u/{{uid}}/lesson/{{a.module}}">Relire le cours</a>
+    {% endif %}
   </div>
 </main>"""
 
@@ -146,6 +152,12 @@ def register(app, head, get_user, foot=""):
                 "label": label,
                 "badge_cls": badge_cls,
             })
+        mids = list(core.MODULES.keys())
+        idx = mids.index(mid)
+        next_mid = mids[idx + 1] if idx + 1 < len(mids) else None
+        passed_mod = g.me["role"] == "admin" or core.passed(user, mid)
+        next_module_href = f"/u/{uid}/lesson/{next_mid}" if (next_mid and passed_mod) else None
+        is_last_passed = bool(not next_mid and passed_mod)
         return render_template_string(
             "{% set page_title = 'Correction · ' ~ title %}" + head + REVIEW + foot,
             uid=uid,
@@ -157,5 +169,7 @@ def register(app, head, get_user, foot=""):
             points_got=points_got,
             points_total=points_total,
             skill_cards=skill_cards,
+            next_module_href=next_module_href,
+            is_last_passed=is_last_passed,
             active_nav="modules",
         )
