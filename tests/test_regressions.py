@@ -423,3 +423,65 @@ def test_review_never_displays_correction(isolate_runtime):
     pass_res = client.get(f"/u/u1/review/{passed_att['id']}")
     assert pass_res.status_code == 200
     _assert_no_correction(pass_res.get_data(as_text=True), passed_att)
+
+
+def test_certificate_pdf_matches_preview_elements():
+    import base64
+    import re
+    import zlib
+
+    def _pdf_text(pdf_bytes):
+        chunks = []
+        for match in re.finditer(rb"stream\r?\n(.*?)endstream", pdf_bytes, re.DOTALL):
+            raw = match.group(1).strip()
+            dec = None
+            try:
+                dec = zlib.decompress(raw)
+            except Exception:
+                try:
+                    a85 = raw if raw.startswith(b"<~") else b"<~" + raw
+                    dec = zlib.decompress(base64.a85decode(a85, adobe=True))
+                except Exception:
+                    pass
+            if dec and b"BT" in dec and b"ET" in dec:
+                chunks.append(dec.decode("cp1252", errors="ignore"))
+        text = "\n".join(chunks)
+        text = text.replace(r"\(", "(").replace(r"\)", ")").replace(r"\\", "\\")
+        return re.sub(
+            r"\\([0-7]{3})",
+            lambda m: bytes([int(m.group(1), 8)]).decode("cp1252") if int(m.group(1), 8) < 256 else m.group(0),
+            text,
+        )
+
+    final_pdf = certificate.render(
+        "BOUELKHEIR Ayoub",
+        ["Bases de Python", "Analyse de données", "Calcul formel"],
+        "CERT-TEST123",
+        issued_date="31/12/2026",
+    )
+    assert final_pdf.startswith(b"%PDF")
+    final_txt = _pdf_text(final_pdf)
+    for expected in (
+        "CERTIFICAT DE RÉUSSITE",
+        "FORMATION PYTHON",
+        "Décerné à",
+        "BOUELKHEIR AYOUB",
+        "31 décembre 2026",
+        "La Direction",
+        "ENSET Mohammedia",
+        "Le Responsable",
+        "Formation Python",
+        "VALIDÉ",
+        "CERT-TEST123",
+    ):
+        assert expected in final_txt, f"Missing '{expected}' in final certificate PDF"
+
+    mod_pdf = certificate.render(
+        "BOUELKHEIR Ayoub",
+        ["Bases de Python"],
+        "CERT-MOD456",
+        issued_date="31/12/2026",
+    )
+    mod_txt = _pdf_text(mod_pdf)
+    for expected in ("BASES DE PYTHON", "Bases de Python", "La Direction", "Le Responsable", "CERT-MOD456"):
+        assert expected in mod_txt, f"Missing '{expected}' in module certificate PDF"
